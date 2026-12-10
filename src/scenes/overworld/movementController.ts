@@ -45,7 +45,7 @@ import {
   type PlayerGravityDirection,
   type SpecialTilePlayerEnvironment,
 } from './specialTiles';
-import { getTriangleVerticalContactSide } from './liveObjects/swordsmanFloorContact';
+import { resolveHorizontalWallContactSide } from './liveObjects/swordsmanFloorContact';
 
 const FORGIVEN_JUMP_MIN_RISE_MS = 70;
 const WALL_JUMP_STEER_BACK_MS = 120;
@@ -1113,24 +1113,11 @@ export class OverworldMovementController {
 
     const rightVector = getGravityRightVector(gravityDirection);
     if (rightVector.x !== 0) {
-      const touchingLeft = playerBody.blocked.left || playerBody.touching.left;
-      const touchingRight = playerBody.blocked.right || playerBody.touching.right;
-      if (touchingLeft !== touchingRight) {
-        return touchingLeft ? (-rightVector.x as -1 | 1) : (rightVector.x as -1 | 1);
-      }
-      // Triangle vertical legs have no Arcade body — probe them for wall-slide.
       const room = this.host.getRoomSnapshotForCoordinates(this.host.getCurrentRoomCoordinates());
-      if (room) {
-        const triangleSide = getTriangleVerticalContactSide(
-          room,
-          playerBody,
-          this.host.getRoomOrigin(room.coordinates),
-        );
-        if (triangleSide !== 0) {
-          return triangleSide;
-        }
-      }
-      return 0;
+      return resolveHorizontalWallContactSide(
+        playerBody.blocked.left || playerBody.touching.left,
+        playerBody.blocked.right || playerBody.touching.right,
+        rightVector.x, room, playerBody, room ? this.host.getRoomOrigin(room.coordinates) : null);
     }
 
     const touchingUp = playerBody.blocked.up || playerBody.touching.up;

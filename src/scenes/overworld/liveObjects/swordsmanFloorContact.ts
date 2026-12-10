@@ -280,6 +280,24 @@ export function getSwordsmanWallContactSide(
  * from either side (hyp approach or open-air face) so tip-clear jumps and
  * wall-jumps both work.
  */
+/** Arcade wall side first; triangle vertical legs fill in when Arcade reports none. */
+export function resolveHorizontalWallContactSide(
+  touchingLeft: boolean,
+  touchingRight: boolean,
+  rightVectorX: number,
+  room: RoomSnapshot | null,
+  body: ArcadeObjectBody,
+  origin: RoomOrigin | null,
+): -1 | 0 | 1 {
+  if (touchingLeft !== touchingRight) {
+    return touchingLeft ? (-rightVectorX as -1 | 1) : (rightVectorX as -1 | 1);
+  }
+  if (!room || !origin) {
+    return 0;
+  }
+  return getTriangleVerticalContactSide(room, body, origin);
+}
+
 export function getTriangleVerticalContactSide(
   room: RoomSnapshot,
   body: ArcadeObjectBody,
