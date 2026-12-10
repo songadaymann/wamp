@@ -76,13 +76,13 @@ function sceneTilePixels(
   return pixels;
 }
 
-export function createSceneTriangleTileSampler(scene: Phaser.Scene): TriangleTilePixelSampler {
+function createSceneTriangleTileSampler(scene: Phaser.Scene): TriangleTilePixelSampler {
   const cache = new Map<string, Uint8ClampedArray | null>();
   return (gid, flipX, flipY) => sceneTilePixels(scene, cache, gid, flipX, flipY);
 }
 
 /** True when every triangle fill gid has a resident Phaser tileset texture. */
-export function triangleTileSourcesReady(scene: Phaser.Scene, gids: readonly number[]): boolean {
+function triangleTileSourcesReady(scene: Phaser.Scene, gids: readonly number[]): boolean {
   for (const gid of gids) {
     const tileset = getTilesetByGid(gid);
     if (!tileset || !scene.textures.exists(tileset.key)) return false;

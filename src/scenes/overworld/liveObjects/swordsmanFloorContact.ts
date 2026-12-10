@@ -298,7 +298,7 @@ export function resolveHorizontalWallContactSide(
   return getTriangleVerticalContactSide(room, body, origin);
 }
 
-export function getTriangleVerticalContactSide(
+function getTriangleVerticalContactSide(
   room: RoomSnapshot,
   body: ArcadeObjectBody,
   origin: RoomOrigin,

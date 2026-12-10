@@ -32,7 +32,7 @@ const BALL_REGULAR_PUSH_SPEED = 150;
  * At max weight (8) a full-speed player needs ~2s of contact on flat ground
  * before the ball is clearly rolling; NPCs mostly nudge and get shoved back.
  */
-export const BALL_WEIGHT_PUSH_FACTOR = 10.5;
+const BALL_WEIGHT_PUSH_FACTOR = 10.5;
 
 export interface BallSimState {
   x: number;
@@ -870,7 +870,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /** How hard a ball resists being shoved. Squared weight so max feels nearly stuck. */
-export function ballPushResistance(weight: number, pushScale = 1): number {
+function ballPushResistance(weight: number, pushScale = 1): number {
   const safeWeight = Math.max(0.01, weight);
   return safeWeight * safeWeight * BALL_WEIGHT_PUSH_FACTOR * Math.max(0, pushScale);
 }
