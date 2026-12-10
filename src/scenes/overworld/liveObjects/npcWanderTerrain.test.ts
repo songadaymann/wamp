@@ -404,6 +404,7 @@ function simulateWander(seed: number, startX: number, directionX: 1 | -1): Wande
     hasSolidTerrainAtWorldPoint: (candidate: RoomSnapshot, worldX: number, worldY: number) => (
       hasSolid(candidate, worldX, worldY)
     ),
+    getRoomOrigin: () => ({ x: 0, y: 0 }),
     playBounceFx: () => {},
     bouncePadVelocity: -320,
     bouncePadCooldownMs: 180,

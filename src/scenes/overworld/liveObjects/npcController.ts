@@ -16,6 +16,11 @@ import {
   type NpcRoomBoundaryBounds,
 } from './npcEnvironment';
 import { syncNpcNameLabelResolution } from './npcNameLabel';
+import {
+  hasTriangleFloorSupportAtWorldPoint,
+  tryStepOntoTriangleLanding,
+  type GetRoomOrigin,
+} from './triangleFloorSupport';
 
 const NPC_WALK_SPEED = 70;
 const NPC_JUMP_VELOCITY = -210;
@@ -43,6 +48,7 @@ interface NpcControllerOptions {
     directionX: number,
   ): void;
   hasSolidTerrainAtWorldPoint(room: RoomSnapshot, worldX: number, worldY: number): boolean;
+  getRoomOrigin: GetRoomOrigin;
   playBounceFx(
     x: number,
     y: number,
@@ -375,12 +381,31 @@ export class LiveObjectNpcController<TEdgeWall = unknown> {
     }
 
     const directionX = liveObject.runtime.directionX;
-    const grounded = body.blocked.down || body.touching.down;
+    const onTriangleFloor =
+      terrainActor
+      && Number.isFinite(body.center?.x)
+      && hasTriangleFloorSupportAtWorldPoint(
+        room,
+        body.center.x,
+        body.bottom,
+        this.options.getRoomOrigin,
+      );
+    const grounded = body.blocked.down || body.touching.down || onTriangleFloor;
     const blocked =
       directionX < 0
         ? body.blocked.left || body.touching.left
         : body.blocked.right || body.touching.right;
     const canJump = mode === 'follow' || liveObject.runtime.npcCanJumpFall;
+
+    // Same crest transfer as slimes: tile face at a ramp tip is a landing, not a wall.
+    if (
+      terrainActor
+      && blocked
+      && Number.isFinite(body.center?.x)
+      && tryStepOntoTriangleLanding(room, liveObject, body, true, this.options.getRoomOrigin)
+    ) {
+      return false;
+    }
 
     if (
       terrainActor &&

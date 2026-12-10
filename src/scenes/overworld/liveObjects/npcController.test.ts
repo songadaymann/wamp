@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { encodeTileDataValue, getTilesetByKey, TILE_SIZE } from '../../../config';
+import { createDefaultRoomSnapshot } from '../../../persistence/roomModel';
 import { LiveObjectNpcController, NPC_STEP_JUMP_VELOCITY_X } from './npcController';
 
 const { directionRolls } = vi.hoisted(() => ({ directionRolls: [] as number[] }));
@@ -89,6 +91,7 @@ describe('NPC path handling', () => {
       resetDynamicObjectIfOutOfBounds: () => false,
       applyDirectionalFacing: () => {},
       hasSolidTerrainAtWorldPoint: () => false,
+      getRoomOrigin: () => ({ x: 0, y: 0 }),
       playBounceFx: () => {},
       bouncePadVelocity: -320,
       bouncePadCooldownMs: 180,
@@ -124,6 +127,89 @@ describe('NPC path handling', () => {
     expect(handleBlockedPath({} as never, liveObject, body, true, 'patrol')).toBe(false);
     expect(liveObject.runtime.directionX).toBe(-1);
     expect(body.setVelocityY).not.toHaveBeenCalled();
+  });
+
+  it('steps onto a tile landing at a ramp crest instead of reversing', () => {
+    const solidGid = getTilesetByKey('forest')!.firstGid + 14;
+    const room = createDefaultRoomSnapshot('jimothy-ramp-crest', { x: 0, y: 0 });
+    const landingRow = 8;
+    const landingCol = 6;
+    room.tileData.terrain[landingRow][landingCol] = encodeTileDataValue(solidGid);
+    room.tileData.terrain[landingRow][landingCol + 1] = encodeTileDataValue(solidGid);
+    room.placedObjects.push({
+      id: 'triangle_piece',
+      instanceId: 'ramp',
+      x: 64,
+      y: 160,
+      layer: 'terrain',
+      triangleLegX: 32,
+      triangleLegY: -32,
+    });
+
+    const controller = new LiveObjectNpcController({
+      scene: { anims: { exists: () => false } },
+      getCurrentTime: () => 0,
+      getPlayerBody: () => null,
+      resetDynamicObjectIfOutOfBounds: () => false,
+      applyDirectionalFacing: () => {},
+      hasSolidTerrainAtWorldPoint: () => false,
+      getRoomOrigin: () => ({ x: 0, y: 0 }),
+      playBounceFx: () => {},
+      bouncePadVelocity: -320,
+      bouncePadCooldownMs: 180,
+    } as never);
+
+    const sprite = {
+      x: 90,
+      y: landingRow * TILE_SIZE - 16,
+      setPosition: vi.fn(function setPosition(this: { x: number; y: number }, x: number, y: number) {
+        this.x = x;
+        this.y = y;
+      }),
+    };
+    const liveObject = {
+      runtime: {
+        directionX: 1,
+        npcCanJumpFall: false,
+        npcWalking: true,
+        nextActionAt: 0,
+      },
+      sprite,
+      config: {},
+    };
+    const body = {
+      left: 78,
+      right: 94,
+      top: landingRow * TILE_SIZE - 16,
+      bottom: landingRow * TILE_SIZE + 2,
+      center: { x: 86, y: landingRow * TILE_SIZE - 6 },
+      velocity: { x: 70, y: 0 },
+      blocked: { left: false, right: true, down: false },
+      touching: { left: false, right: true, down: false },
+      setVelocity: vi.fn(),
+      setVelocityX: vi.fn(),
+      setVelocityY: vi.fn(),
+      reset: vi.fn((x: number, y: number) => {
+        sprite.x = x;
+        sprite.y = y;
+      }),
+    };
+    const handleBlockedPath = (
+      controller as unknown as {
+        handleBlockedPath(
+          room: object,
+          candidate: typeof liveObject,
+          candidateBody: typeof body,
+          terrainActor: boolean,
+          mode: 'patrol',
+        ): boolean;
+      }
+    ).handleBlockedPath.bind(controller);
+
+    expect(handleBlockedPath(room, liveObject, body, true, 'patrol')).toBe(false);
+    expect(liveObject.runtime.directionX).toBe(1);
+    expect(body.reset).toHaveBeenCalled();
+    expect(sprite.y).toBeLessThan(landingRow * TILE_SIZE - 16 + 1);
   });
 
   it('uses the checkbox only to jump a one-tile obstacle', () => {

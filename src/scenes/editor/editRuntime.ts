@@ -909,7 +909,7 @@ export class EditorEditRuntime {
       spawnPoint: this.roomSpawnPoint ? { ...this.roomSpawnPoint } : null,
       tileData: this.serializeTileData(),
       smartTerrain: serializeRoomSmartTerrainState(this.smartTerrain),
-      placedObjects: this.host.getPlacedObjects().map((placed) => ({
+      placedObjects: this.clonePlacedObjects().map((placed) => ({
         ...placed,
         customSpriteKind:
           getCustomSpriteDefinitionByObjectId(placed.id)?.kind ?? placed.customSpriteKind ?? null,

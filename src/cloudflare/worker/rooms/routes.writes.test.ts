@@ -169,6 +169,43 @@ describe('publishing rooms and version history', () => {
     expect((await api.call(`${room(1, 0)}/versions/0`)).status).toBe(400);
   });
 
+  it('keeps triangle tile fill on the published room', async () => {
+    const builder = await api.signIn('builder');
+    const triangle = {
+      id: 'triangle_piece',
+      instanceId: 'tri-tile',
+      x: 64,
+      y: 96,
+      layer: 'terrain' as const,
+      triangleLegX: 48,
+      triangleLegY: -64,
+      triangleFill: '#8A8F98',
+      triangleStroke: '#2C3138',
+      triangleTileFill: true,
+      triangleTileMode: 'wrap' as const,
+      triangleTileSlopeOnly: false,
+      triangleTileFlipX: 'off' as const,
+      triangleTileFlipY: 'off' as const,
+      triangleTileGids: [1, 2, 3],
+      triangleStrokeOn: true,
+      triangleBackgroundOn: true,
+    };
+    tick();
+    const published = await publishRoomSnapshot(api, builder, roomSnapshot(1, 0, { placedObjects: [triangle] }));
+    expect(published.status).toBe(200);
+    expect(published.body.published.placedObjects[0]).toMatchObject({
+      triangleTileFill: true,
+      triangleTileGids: [1, 2, 3],
+    });
+    const loaded = await api.call(`${room(1, 0)}/published`);
+    expect(loaded.status).toBe(200);
+    expect(loaded.body.placedObjects[0]).toMatchObject({
+      triangleTileFill: true,
+      triangleTileMode: 'wrap',
+      triangleTileGids: [1, 2, 3],
+    });
+  });
+
   it('returns the compact shape when asked', async () => {
     const builder = await api.signIn('builder');
     const compact = await saveRoomDraft(api, builder, roomSnapshot(1, 0), 'response=compact');

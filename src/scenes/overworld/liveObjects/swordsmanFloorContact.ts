@@ -280,7 +280,7 @@ export function getSwordsmanWallContactSide(
  * from either side (hyp approach or open-air face) so tip-clear jumps and
  * wall-jumps both work.
  */
-function getTriangleVerticalContactSide(
+export function getTriangleVerticalContactSide(
   room: RoomSnapshot,
   body: ArcadeObjectBody,
   origin: RoomOrigin,

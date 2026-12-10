@@ -10,7 +10,10 @@ import {
   dragTriangleHandle as dragHandle,
   evaluateFlatWalk as flatWalk,
   evaluateSlopeWalk as slopeWalk,
+  isFloorTriangleUndersideHitFromBelow,
+  isOutsideFloorTriangleVerticalFace,
   isSteepTriangle as steep,
+  separationFromTriangle,
   slopeSlideVelocity,
   steepSlopeMotion,
   applyTriangleStampOrientation,
@@ -200,6 +203,40 @@ describe('rolling ball and triangle helpers', () => {
     expect(push(0.25)).toBeGreaterThan(push(4));
   });
 
+  it('takes a couple seconds of flat pushing before a max-weight ball is rolling', () => {
+    const settings = { ...settingsFromGraphic('basic'), weight: 8 };
+    const ball = createBallState(40, 16, settings);
+    ball.weight = 8;
+    const floor: SolidRect = { left: 0, right: 800, top: 30, bottom: 46, vx: 0, vy: 0, kind: 'tile' };
+    const dt = 1 / 60;
+    let firstRoll = -1;
+    for (let frame = 0; frame < 180; frame += 1) {
+      stepRollingBalls({
+        balls: [ball],
+        deltaSeconds: dt,
+        gravityX: 0,
+        gravityY: 1,
+        gravityAccel: 700,
+        maxSpeed: 500,
+        inWater: false,
+        solids: [floor],
+        triangles: [],
+        actors: [{
+          left: ball.x - 28,
+          right: ball.x - 2,
+          top: 0,
+          bottom: 24,
+          vx: 150,
+          vy: 0,
+          mass: 1,
+        }],
+      });
+      if (firstRoll < 0 && Math.abs(ball.vx) > 25) firstRoll = frame * dt;
+    }
+    expect(firstRoll).toBeGreaterThanOrEqual(1.5);
+    expect(firstRoll).toBeLessThan(3.5);
+  });
+
   it('draws a tall hypotenuse on the true edge and ignores the vertical face as a floor', () => {
     for (const [legX, legY] of [[32, -48], [-32, -48], [32, 48], [-48, 32]] as const) {
       const edges = triangleEdges(0, 0, legX, legY);
@@ -277,6 +314,58 @@ describe('rolling ball and triangle helpers', () => {
     expect(triangleCeilingLowTip(160, 320, -32, 32)).toEqual({ x: 160, y: 352 });
     expect(triangleCeilingLowTip(160, 320, 32, 32)).toEqual({ x: 160, y: 352 });
     expect(triangleCeilingLowTip(160, 320, -32, -32)).toBeNull();
+  });
+
+  it('treats the horizontal bottom of a floor triangle as a ceiling from below', () => {
+    // Floor ramp: flat underside at y=160, hyp rising to the right.
+    const edges = triangleEdges(64, 160, 32, -32);
+    const underside = edges.find((edge) => edge.ny > 0.5 && Math.abs(edge.nx) < 0.1);
+    expect(underside).toBeTruthy();
+    expect(isFloorTriangleUndersideHitFromBelow(148, 164, 160, -32)).toBe(true);
+    expect(isFloorTriangleUndersideHitFromBelow(140, 156, 160, -32)).toBe(false);
+    const push = separationFromTriangle(64, 160, 32, -32, 80, 158);
+    expect(push).not.toBeNull();
+    expect(push!.dy).toBeGreaterThan(0);
+  });
+
+  it('keeps wall-slide contact on the vertical face through the top tiles', () => {
+    // High tip at (64, 128): still beside the face one tile below the crest.
+    expect(isOutsideFloorTriangleVerticalFace(
+      { centerX: 60, top: 120, bottom: 144 },
+      { anchorX: 64, anchorY: 160, legX: 32, legY: -32 },
+    )).toBe(true);
+    // Already above the crest — slope seating is allowed.
+    expect(isOutsideFloorTriangleVerticalFace(
+      { centerX: 60, top: 100, bottom: 124 },
+      { anchorX: 64, anchorY: 160, legX: 32, legY: -32 },
+    )).toBe(false);
+  });
+
+  it('does not seat on a floor hyp while rising into it from below', () => {
+    // Thin tip: feet still under the hyp, rising hard — must not snap on top.
+    expect(slopeWalk({
+      anchorX: 64,
+      anchorY: 160,
+      legX: 32,
+      legY: -32,
+      feetX: 92,
+      feetY: 158,
+      verticalVelocity: -180,
+      horizontalIntent: 0,
+      deltaSeconds: 1 / 60,
+    })).toBeNull();
+    // Landing downward onto the same spot still seats.
+    expect(slopeWalk({
+      anchorX: 64,
+      anchorY: 160,
+      legX: 32,
+      legY: -32,
+      feetX: 80,
+      feetY: 148,
+      verticalVelocity: 120,
+      horizontalIntent: 0,
+      deltaSeconds: 1 / 60,
+    })?.supported).toBe(true);
   });
 
   it('stands on the flat top of a downward triangle like a platform', () => {
@@ -538,7 +627,7 @@ describe('rolling ball and triangle helpers', () => {
     };
     const stomp = strike(520, true);
     const push = strike(150, false);
-    expect(stomp).toBeGreaterThan(push + 40);
+    expect(stomp).toBeGreaterThan(push);
 
     const seated = createBallState(16, 40, settingsFromGraphic('basic'));
     stepRollingBalls({
@@ -553,7 +642,7 @@ describe('rolling ball and triangle helpers', () => {
       triangles: [],
       actors: [{ left: 8, right: 24, top: 0, bottom: 30, vx: 0, vy: 520, mass: 1, stomping: true }],
     });
-    expect(seated.vy).toBeGreaterThan(80);
+    expect(seated.vy).toBeGreaterThan(20);
   });
 
   it('rolls a grounded ball sideways when the player lands on its edge', () => {
@@ -585,13 +674,13 @@ describe('rolling ball and triangle helpers', () => {
       return { ball, actor: result.actorCorrections[0] };
     };
     const fromRight = land(1);
-    expect(fromRight.ball.vx).toBeLessThan(-30);
+    expect(fromRight.ball.vx).toBeLessThan(-8);
     expect(fromRight.actor.dx).toBeCloseTo(0, 0);
     expect(fromRight.actor.dy).toBeLessThan(0);
     expect(fromRight.actor.dvx).toBeCloseTo(0, 0);
     expect(fromRight.ball.y).toBeLessThan(36);
     const fromLeft = land(-1);
-    expect(fromLeft.ball.vx).toBeGreaterThan(30);
+    expect(fromLeft.ball.vx).toBeGreaterThan(8);
     expect(fromLeft.actor.dx).toBeCloseTo(0, 0);
     expect(fromLeft.actor.dy).toBeLessThan(0);
   });

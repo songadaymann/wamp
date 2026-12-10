@@ -82,6 +82,44 @@ export function isFloorTriangle(legY: number): boolean {
   return legY < 0;
 }
 
+/**
+ * True when a body is pressing up into the flat horizontal bottom of a floor
+ * triangle (the underside ceiling). Mid-wedge walkers on the shared floor
+ * plane have feet at/above that line and are not underside hits.
+ */
+export function isFloorTriangleUndersideHitFromBelow(
+  bodyTop: number,
+  bodyBottom: number,
+  anchorY: number,
+  legY: number,
+): boolean {
+  if (!isFloorTriangle(legY)) return false;
+  // y-down: below the underside means bottom still past the horizontal leg,
+  // while the top has reached or crossed it.
+  return bodyBottom > anchorY + 0.5 && bodyTop <= anchorY + 2;
+}
+
+/**
+ * True when a body is still beside the open-air vertical face of a floor
+ * triangle (not already above the crest). Used so wall-slides near the tip
+ * keep wall contact instead of snapping onto the hypotenuse.
+ */
+export function isOutsideFloorTriangleVerticalFace(
+  body: { centerX: number; top: number; bottom: number },
+  triangle: { anchorX: number; anchorY: number; legX: number; legY: number },
+): boolean {
+  if (!isFloorTriangle(triangle.legY) || triangle.legX === 0) return false;
+  const wallX = triangle.anchorX;
+  const wallTop = Math.min(triangle.anchorY, triangle.anchorY + triangle.legY);
+  const wallBottom = Math.max(triangle.anchorY, triangle.anchorY + triangle.legY);
+  if (body.bottom <= wallTop + 2 || body.top >= wallBottom - 2) return false;
+  // Vertical edge outward normal matches triangleEdges (nx = legX < 0 ? 1 : -1).
+  if (triangle.legX > 0) {
+    return body.centerX <= wallX + 2;
+  }
+  return body.centerX >= wallX - 2;
+}
+
 export function isSteepTriangle(legX: number, legY: number): boolean {
   return Math.abs(legY) > Math.abs(legX);
 }
@@ -388,7 +426,9 @@ export function evaluateSlopeWalk(input: {
   // Feet have to be on the hypotenuse. The vertical and horizontal legs only
   // collide; standing beside them must not snap the body up to the slope.
   if (delta < -8 || delta > 14) return null;
-  if (input.verticalVelocity < -40 && delta < 0) return null;
+  // Rising jumps never seat on the hyp — that yanked players through thin tips
+  // and undersides. Falling/standing (vy >= -40) still lands normally.
+  if (input.verticalVelocity < -40) return null;
   const steep = isSteepTriangle(input.legX, input.legY);
   const downhillX = downhillSignX(input.legX, input.legY);
   const uphillIntent = input.horizontalIntent * downhillX < 0;

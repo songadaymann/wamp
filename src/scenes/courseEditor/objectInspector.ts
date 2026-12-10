@@ -124,6 +124,8 @@ export class CourseEditorObjectInspectorController {
   private focusedContainerInstanceId: string | null = null;
   private containerStatusText: string | null = null;
   private pinnedInspector: { kind: 'pressure' | 'container' | 'actor' | 'ball' | 'triangle'; instanceId: string } | null = null;
+  /** Survives paint-mode pin clears so tile-fill edits still land on the last ramp. */
+  private lastTriangleInstanceId: string | null = null;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -131,9 +133,8 @@ export class CourseEditorObjectInspectorController {
   ) {
     watchTriangleSelectionRelease(() => this.releaseTriangleSelection());
     installTriangleTileSync((fields) => {
-      if (!this.scene.sys.isActive() || editorState.trianglePaintMode) return false;
-      if (this.pinnedInspector?.kind !== 'triangle') return false;
-      const ref = this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId);
+      if (!this.scene.sys.isActive()) return false;
+      const ref = this.getTriangleTileSyncTarget();
       if (!ref?.placed.instanceId) return false;
       return ref.slice.runtime.utilityEdits.setTriangleTiles(ref.placed.instanceId, fields);
     });
@@ -231,6 +232,7 @@ export class CourseEditorObjectInspectorController {
     this.pressurePlateStatusText = null;
     this.focusedContainerInstanceId = null;
     this.containerStatusText = null;
+    this.lastTriangleInstanceId = null;
     this.pinnedInspector = null;
   }
 
@@ -327,9 +329,7 @@ export class CourseEditorObjectInspectorController {
   }
 
   setFocusedTriangleTileFill(enabled: boolean): void {
-    const ref = !editorState.trianglePaintMode && this.pinnedInspector?.kind === 'triangle'
-      ? this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId)
-      : null;
+    const ref = this.getTriangleTileSyncTarget();
     if (!enabled && !canTurnOffTriangleLayer(activeTriangleLayers(ref?.placed ?? null), 'tile')) {
       this.renderInspectorUi();
       return;
@@ -369,9 +369,7 @@ export class CourseEditorObjectInspectorController {
   }
 
   setFocusedTriangleSlopeOnly(enabled: boolean): void {
-    const ref = !editorState.trianglePaintMode && this.pinnedInspector?.kind === 'triangle'
-      ? this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId)
-      : null;
+    const ref = this.getTriangleTileSyncTarget();
     const fields = setTriangleSlopeOnly(ref?.placed ?? null, enabled);
     if (ref?.placed.instanceId) {
       ref.slice.runtime.utilityEdits.setTriangleTiles(ref.placed.instanceId, fields);
@@ -445,7 +443,10 @@ export class CourseEditorObjectInspectorController {
   private releaseTriangleSelection(): void {
     const pinned = this.pinnedInspector?.kind === 'triangle';
     if (pinned) this.pinnedInspector = null;
-    if (!isTriangleEditorTool()) closeTriangleTileSession();
+    if (!isTriangleEditorTool()) {
+      this.lastTriangleInstanceId = null;
+      closeTriangleTileSession();
+    }
     if (pinned && this.scene.sys.isActive()) this.renderInspectorUi();
   }
 
@@ -485,12 +486,16 @@ export class CourseEditorObjectInspectorController {
     if (tileX < 0 || tileX >= ROOM_WIDTH || tileY < 0 || tileY >= ROOM_HEIGHT) return true;
     const triangle = slice.runtime.findPlacedObjectAt(worldX, worldY, (placed) => isTrianglePieceObjectId(placed.id));
     if (editorState.trianglePaintMode) {
-      if (triangle?.instanceId) slice.runtime.utilityEdits.applyTriangleStamp(triangle.instanceId);
+      if (triangle?.instanceId) {
+        this.rememberTriangleInstance(triangle.instanceId);
+        slice.runtime.utilityEdits.applyTriangleStamp(triangle.instanceId);
+      }
       this.renderInspectorUi();
       return true;
     }
     if (triangle?.instanceId) {
       this.clearTransientState();
+      this.rememberTriangleInstance(triangle.instanceId);
       this.pinInspector('triangle', triangle.instanceId);
       captureTriangleStamp(triangle);
       noteTriangleSelection(triangle);
@@ -507,7 +512,9 @@ export class CourseEditorObjectInspectorController {
     const triangle = slice.runtime.findPlacedObjectAt(worldX, worldY, (placed) => isTrianglePieceObjectId(placed.id));
     if (triangle?.instanceId) {
       this.clearTransientState();
+      this.rememberTriangleInstance(triangle.instanceId);
       this.pinInspector('triangle', triangle.instanceId);
+      captureTriangleStamp(triangle);
       noteTriangleSelection(triangle);
       this.renderInspectorUi();
       return true;
@@ -534,7 +541,11 @@ export class CourseEditorObjectInspectorController {
   handleObjectPlaced(placed: PlacedObject | null): boolean {
     if (placed?.instanceId && (isTrianglePieceObjectId(placed.id) || isRollingBallObjectId(placed.id))) {
       this.clearTransientState();
-      if (isTrianglePieceObjectId(placed.id)) captureTriangleStamp(placed);
+      if (isTrianglePieceObjectId(placed.id)) {
+        captureTriangleStamp(placed);
+        noteTriangleSelection(placed);
+        this.rememberTriangleInstance(placed.instanceId);
+      }
       this.pinInspector(isTrianglePieceObjectId(placed.id) ? 'triangle' : 'ball', placed.instanceId);
       this.renderInspectorUi();
       return true;
@@ -702,6 +713,20 @@ export class CourseEditorObjectInspectorController {
 
   private pinInspector(kind: 'pressure' | 'container' | 'actor' | 'ball' | 'triangle', instanceId: string): void {
     this.pinnedInspector = { kind, instanceId };
+  }
+
+  private rememberTriangleInstance(instanceId: string): void {
+    this.lastTriangleInstanceId = instanceId;
+  }
+
+  private getTriangleTileSyncTarget(): CoursePlacedObjectRef | null {
+    if (this.pinnedInspector?.kind === 'triangle') {
+      const focused = this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId);
+      if (focused && isTrianglePieceObjectId(focused.placed.id)) return focused;
+    }
+    if (!this.lastTriangleInstanceId) return null;
+    const remembered = this.getPlacedObjectRefByInstanceId(this.lastTriangleInstanceId);
+    return remembered && isTrianglePieceObjectId(remembered.placed.id) ? remembered : null;
   }
 
   private getCourseObjectLinkTargetRefs(

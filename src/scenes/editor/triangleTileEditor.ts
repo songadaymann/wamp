@@ -7,7 +7,6 @@ import {
   type TriangleTileFields,
 } from '../../config/triangleTileFill';
 import { normalizePlacedTriangle } from '../../config/trianglePiece';
-import { isTriangleEditorTool } from './editorToolSelection';
 
 export const TRIANGLE_LAYER_REQUIRED_TITLE = 'One of the three must stay on.';
 
@@ -162,7 +161,9 @@ export function installTriangleTileSync(apply: (fields: TriangleTileFields) => b
     installed = true;
     subscribeEditorState(({ keys }) => {
       const tileKeys = ['selection', 'tileFlipXMode', 'tileFlipYMode', 'triangleStampTileFill', 'triangleStampTileMode', 'triangleStampTileSlopeOnly'];
-      if (suppressTileSync || !isTriangleEditorTool() || !editorState.triangleStampTileFill) return;
+      // Listeners decide whether a focused ramp should receive the stamp; do not
+      // require the triangle tool so object-mode selection can keep tile fill in sync.
+      if (suppressTileSync || !editorState.triangleStampTileFill) return;
       if (!keys.some((key) => tileKeys.includes(key))) return;
       const fields = triangleTileFieldsFromEditor();
       for (const listener of listeners) {

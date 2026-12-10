@@ -7,6 +7,18 @@ export const CAPTURE_LEASE_MS = 240_000;
 export interface CaptureLease { token: string; day: string; slot: number; fileName: string; previousZoom: number | null }
 export type LeaseResult = { lease: CaptureLease } | { busy: true } | { exhausted: true };
 
+/** Exclusive render lock that does not spend a gallery slot or write a screenshot. */
+export async function reserveRenderLock(
+  db: Pick<D1Database, 'prepare'>,
+  now: number,
+): Promise<{ token: string; previousZoom: number | null } | { busy: true }> {
+  const token = crypto.randomUUID();
+  const lock = await db.prepare(`UPDATE map_screenshot_capture_lease SET token = ?, expires_at = ? WHERE id = 1 AND expires_at <= ? RETURNING daily_zoom`)
+    .bind(token, now + CAPTURE_LEASE_MS, now).first<{ daily_zoom: number | null }>();
+  if (!lock) return { busy: true };
+  return { token, previousZoom: lock.daily_zoom };
+}
+
 export async function reserveCapture(db: Pick<D1Database, 'prepare'>, bucket: ScreenshotR2Bucket, mode: 'manual' | 'daily', day: string, now: number): Promise<LeaseResult> {
   const token = crypto.randomUUID();
   const lock = await db.prepare(`UPDATE map_screenshot_capture_lease SET token = ?, expires_at = ? WHERE id = 1 AND expires_at <= ? RETURNING daily_zoom`)

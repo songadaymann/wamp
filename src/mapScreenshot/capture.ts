@@ -58,6 +58,8 @@ export interface CaptureResult {
   level?: WorldTileLevel;
   roomCount?: number;
   twitter?: { posted: boolean; reason: string };
+  /** Present only for map-only downloads, which are not stored. */
+  pngBytes?: ArrayBuffer;
 }
 
 async function fetchTileAsDataUrl(url: string, signal: AbortSignal): Promise<string> {
@@ -80,9 +82,19 @@ async function fetchFontAsDataUrl(url: string, signal: AbortSignal): Promise<str
 
 export async function renderMapScreenshot(
   env: MapScreenshotEnv,
-  capture: { mode: CaptureMode; lease: CaptureLease; signal: AbortSignal; startedAt: number; assertActive(): Promise<void> },
+  capture: {
+    mode: CaptureMode;
+    lease: CaptureLease;
+    signal: AbortSignal;
+    startedAt: number;
+    assertActive(): Promise<void>;
+    hud?: boolean;
+    persist?: boolean;
+  },
 ): Promise<CaptureResult> {
   const { mode, lease, signal, assertActive } = capture;
+  const hud = capture.hud !== false;
+  const persist = capture.persist !== false;
   const easternDate = lease.day, fileName = lease.fileName;
   await assertActive();
   const published = await loadPublishedRoomBounds(env.DB);
@@ -119,9 +131,9 @@ export async function renderMapScreenshot(
   const [publishedRooms, stats, earlyGameboyDataUrl, homeVideoDataUrl, tiles, starfieldDataUrl] =
     await Promise.all([
       loadPublishedRoomCoordinates(env.DB, padded.minX, padded.maxX, padded.minY, padded.maxY),
-      loadMapScreenshotStats(env.DB),
-      fetchFontAsDataUrl(`${fontBase}/assets/fonts/early-gameboy.ttf`, signal),
-      fetchFontAsDataUrl(`${fontBase}/assets/fonts/HomeVideo-Regular.ttf`, signal),
+      hud ? loadMapScreenshotStats(env.DB) : Promise.resolve(null),
+      hud ? fetchFontAsDataUrl(`${fontBase}/assets/fonts/early-gameboy.ttf`, signal) : Promise.resolve(''),
+      hud ? fetchFontAsDataUrl(`${fontBase}/assets/fonts/HomeVideo-Regular.ttf`, signal) : Promise.resolve(''),
       loadStitchTiles({
         db: env.DB,
         rendererVersion,
@@ -146,18 +158,18 @@ export async function renderMapScreenshot(
     url: await fetchTileAsDataUrl(tile.url, signal),
   })));
 
-  const infoOverlay = {
+  const infoOverlay = hud && stats ? {
     date: formatEasternLongDate(new Date(capture.startedAt)),
     players: new Intl.NumberFormat('en-US').format(stats.players),
     builders: new Intl.NumberFormat('en-US').format(stats.builders),
     rooms: new Intl.NumberFormat('en-US').format(stats.rooms),
-  };
-  const infoHtml = fillInfoOverlayTemplate({
+  } : { date: '', players: '', builders: '', rooms: '' };
+  const infoHtml = hud && stats ? fillInfoOverlayTemplate({
     date: infoOverlay.date,
     players: stats.players,
     builders: stats.builders,
     rooms: stats.rooms,
-  });
+  }) : '';
 
   const stitchRequest = buildStitchRequest({
     zoom,
@@ -178,6 +190,7 @@ export async function renderMapScreenshot(
     infoInset: INFO_OVERLAY_INSET_PX,
     starfieldDataUrl,
     generateStarfield: !starfieldDataUrl,
+    showHud: hud,
   });
 
   let pngBytes: ArrayBuffer;
@@ -199,9 +212,25 @@ export async function renderMapScreenshot(
     };
   }
 
-  if (starfieldPngBytes) {
+  if (persist && starfieldPngBytes) {
     await assertActive();
     await saveStarfieldPng(env.SCREENSHOTS, starfieldPngBytes);
+  }
+
+  if (!persist) {
+    await assertActive();
+    return {
+      ok: true,
+      fileName,
+      zoom,
+      previousZoom,
+      idealZoom,
+      zoomDelta,
+      clamped,
+      level,
+      roomCount: published.roomCount,
+      pngBytes,
+    };
   }
 
   await assertActive();

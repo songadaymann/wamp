@@ -35,12 +35,17 @@ import {
   getCustomBackgroundTileScale,
 } from '../backgrounds/runtime';
 import type { RoomSnapshot } from '../persistence/roomModel';
+import {
+  isTrianglePieceObjectId,
+  normalizePlacedTriangle,
+} from '../config/trianglePiece';
 import { RETRO_COLORS, drawStarfieldToContext, hashStringToSeed } from './starfield';
 import {
   addStaticCanvasTexture,
   createPooledTextureCanvas,
   releasePooledTextureCanvas,
 } from './staticCanvasTexture';
+import { drawTrianglePieceToContext } from './trianglePiecePaint';
 
 export type RoomTextureMode = 'preview' | 'full' | 'editor-preview';
 
@@ -645,6 +650,13 @@ export function drawRoomObjectRangeForLayerToContext(
   for (let objectIndex = firstObjectIndex; objectIndex < lastObjectIndex; objectIndex += 1) {
     const placedObject = room.placedObjects[objectIndex];
     if (getPlacedObjectLayer(placedObject) !== layerName) {
+      continue;
+    }
+
+    if (isTrianglePieceObjectId(placedObject.id)) {
+      const geometry = normalizePlacedTriangle(placedObject);
+      if (!geometry) continue;
+      drawTrianglePieceToContext(scene, context, geometry, scale, offsetX, offsetY);
       continue;
     }
 

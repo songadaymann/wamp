@@ -14,7 +14,7 @@ import {
 } from './naming';
 import { fillInfoOverlayTemplate } from './infoOverlay';
 import { padPublishedBounds, roomBoundsToWorldPixels, chooseTileLevelForZoom } from './bounds';
-import { pngDataUrlToArrayBuffer } from './stitch';
+import { pngDataUrlToArrayBuffer, buildStitchPageHtml, buildStitchRequest } from './stitch';
 
 describe('map screenshot zoom', () => {
   it('holds manual preview zoom while daily capture advances and first capture can fit', () => {
@@ -88,6 +88,24 @@ describe('map screenshot info overlay', () => {
     expect(html).toContain('<span class="value">40</span>');
     expect(html).toContain('<span class="value">300</span>');
     expect(html).toContain('#f65699');
+  });
+
+  it('keeps the HUD on archived shots and can omit it for a map-only download', () => {
+    expect(buildStitchPageHtml()).toContain('request.showHud !== false');
+    const base = {
+      zoom: 0.1,
+      centerWorldX: 0,
+      centerWorldY: 0,
+      tiles: [],
+      publishedRooms: [],
+      gridRoomBounds: { minX: 0, maxX: 0, minY: 0, maxY: 0 },
+      infoHtml: '',
+      infoOverlay: { date: '', players: '', builders: '', rooms: '' },
+      earlyGameboyDataUrl: '',
+      homeVideoDataUrl: '',
+    };
+    expect(buildStitchRequest(base).showHud).toBe(true);
+    expect(buildStitchRequest({ ...base, showHud: false }).showHud).toBe(false);
   });
 });
 

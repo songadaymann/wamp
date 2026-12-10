@@ -16,7 +16,6 @@ export function buildGalleryHtml(input: {
   screenshots: StoredScreenshot[];
   allFileNames: string[];
   publicBasePath: string;
-  adminHref: string | null;
   monthKey: string;
   hasPrevMonth: boolean;
   hasNextMonth: boolean;
@@ -133,7 +132,7 @@ export function buildGalleryHtml(input: {
       border: 1px solid var(--line);
       padding: 8px 10px;
     }
-    #status, #video-status { margin-top: 12px; min-height: 1.5em; color: var(--muted); }
+    #status, #video-status, #plain-status { margin-top: 12px; min-height: 1.5em; color: var(--muted); }
     #video-duration {
       margin-top: 12px;
       color: var(--ink);
@@ -144,7 +143,6 @@ export function buildGalleryHtml(input: {
     th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 0.95rem; }
     th { color: var(--muted); font-weight: 500; }
     a { color: var(--accent); }
-    .capture-admin-link, .capture-admin-link:hover { background: var(--accent); color: var(--bg); border-radius: 0; min-height: 44px; }
     .meta { font-size: 0.85rem; color: var(--muted); margin-top: 24px; }
     code { color: var(--ink); }
   </style>
@@ -153,8 +151,14 @@ export function buildGalleryHtml(input: {
   <main>
     <h1>WAMP map screenshots</h1>
 
-
-    ${input.adminHref ? `<p><a class="button capture-admin-link" href="${escapeHtml(input.adminHref)}">Capture in Launch Admin</a></p>` : ''}
+    <section class="panel">
+      <h2 style="margin:0 0 12px; font-size:1.15rem;">Download map only</h2>
+      <p style="margin-top:0;">A ${SCREENSHOT_WIDTH}×${SCREENSHOT_HEIGHT} image of the map itself: tiles, seams, and starfield. Preparing it can take a couple of minutes. Keep this tab open.</p>
+      <div class="row">
+        <button id="plain-download" type="button">Download map only</button>
+      </div>
+      <div id="plain-status"></div>
+    </section>
 
     <section class="panel">
       <h2 style="margin:0 0 12px; font-size:1.15rem;">Export 4K MPEG</h2>
@@ -211,6 +215,8 @@ export function buildGalleryHtml(input: {
     const videoButton = document.getElementById('video-export');
     const videoStatus = document.getElementById('video-status');
     const publicBasePath = '${input.publicBasePath}';
+    const plainButton = document.getElementById('plain-download');
+    const plainStatus = document.getElementById('plain-status');
     let ffmpegInstance = null;
     let ffmpegLoading = null;
 
@@ -273,6 +279,38 @@ export function buildGalleryHtml(input: {
         + ' (${SCREENSHOT_WIDTH}×${SCREENSHOT_HEIGHT} H.264 MP4).';
       videoButton.disabled = false;
     }
+
+    plainButton.addEventListener('click', async () => {
+      plainButton.disabled = true;
+      plainStatus.textContent = 'Preparing map-only download…';
+      try {
+        const response = await fetch(publicBasePath + '/api/capture/plain', { method: 'POST' });
+        if (!response.ok || !(response.headers.get('content-type') || '').includes('image/png')) {
+          let message = 'Map download failed.';
+          try {
+            const body = await response.json();
+            if (body && body.error) message = body.error;
+          } catch (parseError) {}
+          throw new Error(message);
+        }
+        const blob = await response.blob();
+        const match = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '');
+        const fileName = match && /^wamp-map_\\d{4}_\\d{2}_\\d{2}\\.png$/.test(match[1]) ? match[1] : 'wamp-map.png';
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+        plainStatus.textContent = 'Download started: ' + fileName;
+      } catch (error) {
+        plainStatus.textContent = error instanceof Error ? error.message : 'Map download failed.';
+      } finally {
+        plainButton.disabled = false;
+      }
+    });
 
     startInput.addEventListener('input', updateDuration);
     endInput.addEventListener('input', updateDuration);

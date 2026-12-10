@@ -27,6 +27,12 @@ const BALL_BOUNCE_COOLDOWN_MS = 180;
 export const ACTOR_MASS = 1;
 /** Player run speed. A butt stomp faster than this adds the difference to the ball. */
 const BALL_REGULAR_PUSH_SPEED = 150;
+/**
+ * Push resistance is weight² × this factor (× sticky pushScale).
+ * At max weight (8) a full-speed player needs ~2s of contact on flat ground
+ * before the ball is clearly rolling; NPCs mostly nudge and get shoved back.
+ */
+export const BALL_WEIGHT_PUSH_FACTOR = 10.5;
 
 export interface BallSimState {
   x: number;
@@ -666,7 +672,7 @@ function separateBallAndActor(
       normal: { x: nx, y: ny },
     };
   }
-  const resistance = ball.weight * (ball.pushScale || 1);
+  const resistance = ballPushResistance(ball.weight, ball.pushScale || 1);
   const ballShare = actor.mass / (actor.mass + resistance);
   const actorShare = resistance / (actor.mass + resistance);
   let actorDx = -nx * pen * actorShare;
@@ -861,4 +867,10 @@ function projectsOntoSegment(edge: TriangleEdge, x: number, y: number): boolean 
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** How hard a ball resists being shoved. Squared weight so max feels nearly stuck. */
+export function ballPushResistance(weight: number, pushScale = 1): number {
+  const safeWeight = Math.max(0.01, weight);
+  return safeWeight * safeWeight * BALL_WEIGHT_PUSH_FACTOR * Math.max(0, pushScale);
 }

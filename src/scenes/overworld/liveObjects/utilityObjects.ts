@@ -9,6 +9,8 @@ import {
   evaluateSlopeWalk,
   isButtStompSlideTriangle,
   isFloorTriangle,
+  isFloorTriangleUndersideHitFromBelow,
+  isOutsideFloorTriangleVerticalFace,
   isSteepTriangle,
   isTrianglePieceObjectId,
   pointInTriangle,
@@ -167,6 +169,12 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   }
   separateBalls(rolling.map((entry) => entry.state));
 
+  // Hurt against bodies before corrections shove them out of the ball. Physics
+  // already clears actor.rect, so a post-move overlap check misses the touch.
+  rolling.forEach(({ state: ball }) => {
+    hurtOverlaps(ball, actors, options);
+  });
+
   actors.forEach((actor, index) => {
     const correction = lastActorCorrection(actors, index);
     if (!correction) return;
@@ -196,6 +204,7 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   rolling.forEach(({ liveObject, state: ball }) => {
     presentBall(liveObject, ball);
     launchFromPads(ball, liveObject, options);
+    // Seating can put feet on a damaging ball without the pre-move pass catching it.
     hurtOverlaps(ball, actors, options);
   });
 
@@ -640,6 +649,20 @@ function supportActor(
       }
     }
   }
+  const undersideFromBelow = isFloorTriangleUndersideHitFromBelow(
+    actor.body.top,
+    actor.body.bottom,
+    triangle.anchorY,
+    triangle.legY,
+  );
+  const onVerticalOutside = isOutsideFloorTriangleVerticalFace(
+    {
+      centerX: actor.body.center.x,
+      top: actor.body.top,
+      bottom: actor.body.bottom,
+    },
+    triangle,
+  );
   for (const feetX of footXs) {
     const surfaceY = triangleFloorSurfaceOrFlushTip(
       triangle.anchorX,
@@ -678,6 +701,15 @@ function supportActor(
         : null;
     if (!walk?.supported) continue;
     const hypY = surfaceY ?? walk.feetY;
+    // Jumping into the underside / thin tip from below must not seat on the hyp.
+    // Wall-sliding the vertical face near the crest also must not snap onto the slope.
+    if (
+      undersideFromBelow
+      || onVerticalOutside
+      || (actor.body.velocity.y < -40 && actor.body.bottom > hypY + 2)
+    ) {
+      continue;
+    }
     const atFlushCrest =
       tip != null
       && flushTop != null
@@ -739,12 +771,21 @@ function supportActor(
   // volume (above the horizontal leg, below the hyp). Separation can eject
   // downward through floor tiles onto lower ramps, or yank them up the hyp
   // without a real foothold. Near the floor leg: walls only. Deeper in the
-  // solid: lift onto the hyp. Never push floor-ramp walkers downward.
+  // solid: lift onto the hyp. Never push floor-ramp walkers downward — except
+  // the flat underside is a ceiling when jumping into it from below.
   const overlapsFloorTriangle =
     isFloorTriangle(triangle.legY) && bodyOverlapsFloorTriangle(actor, triangle);
   const nearFloorLeg =
-    overlapsFloorTriangle && Math.abs(actor.body.bottom - triangle.anchorY) <= 6;
-  if (overlapsFloorTriangle && !nearFloorLeg) {
+    overlapsFloorTriangle
+    && !undersideFromBelow
+    && Math.abs(actor.body.bottom - triangle.anchorY) <= 6;
+  // Side hits on the vertical face are walls — never eject up onto the hyp.
+  if (
+    overlapsFloorTriangle
+    && !nearFloorLeg
+    && !undersideFromBelow
+    && !onVerticalOutside
+  ) {
     const liftY = floorTriangleEjectSpriteBottom(actor, triangle);
     if (liftY != null && liftY < actor.body.bottom - 0.5) {
       shiftBody(actor.body, 0, liftY - actor.body.bottom);
@@ -755,7 +796,19 @@ function supportActor(
   }
 
   let separation = separationForBody(actor.body, triangle);
-  if (separation && isFloorTriangle(triangle.legY) && separation.dy > 0) {
+  // Thin tip: closest exit can be up through the hyp. Keep the underside ceiling.
+  if (undersideFromBelow && separation && separation.dy < 0) {
+    const pushDown = Math.max(0, triangle.anchorY + 0.5 - actor.body.top);
+    separation = pushDown > 0.05
+      ? { dx: 0, dy: pushDown }
+      : (Math.abs(separation.dx) > 0.05 ? { dx: separation.dx, dy: 0 } : null);
+  }
+  if (
+    separation
+    && isFloorTriangle(triangle.legY)
+    && separation.dy > 0
+    && !undersideFromBelow
+  ) {
     separation = Math.abs(separation.dx) < 0.05 ? null : { dx: separation.dx, dy: 0 };
   }
   if (separation && nearFloorLeg) {
@@ -794,7 +847,10 @@ function supportActor(
     && actor.body.bottom < tip.y + Math.abs(triangle.legY) - 4
     && actor.intent !== 0
     && (tip.x - actor.body.center.x) * actor.intent > 0;
-  const crestContact = nearHighTip || approachingCrestAlongHyp;
+  // Crest softening is for walkers on the hyp. Open-air vertical wall contact
+  // near the tip must keep its sideways shove or wall-slides warp onto the slope.
+  const crestContact =
+    !onVerticalOutside && (nearHighTip || approachingCrestAlongHyp);
   // Sword Hunter turns are rate-limited in its controller — flipping here blurs the run.
   const allowTriangleReverse =
     actor.liveObject != null
@@ -868,6 +924,21 @@ function supportActor(
       actor.body.velocity.x - into * nx,
       actor.body.velocity.y - into * ny,
     );
+  }
+  // Vertical triangle legs have no Arcade body — stamp wall flags so wall-slide
+  // / wall-jump see the contact on the next movement pass.
+  if (
+    actor.liveObject === null
+    && Math.abs(separation.dy) < 0.35
+    && Math.abs(separation.dx) > 0.5
+  ) {
+    if (separation.dx < 0) {
+      actor.body.blocked.right = true;
+      actor.body.touching.right = true;
+    } else {
+      actor.body.blocked.left = true;
+      actor.body.touching.left = true;
+    }
   }
   syncActorRect(actor);
   return ny < -0.5;
@@ -990,10 +1061,21 @@ function launchFromPads(ball: BallSimState, ballObject: LoadedRoomObject, option
   }
 }
 
+/** Slight pad so seated feet on the rim still count as a killing touch. */
+const BALL_HURT_RADIUS_PAD = 1.5;
+
 function hurtOverlaps(ball: BallSimState, actors: TrackedActor[], options: UtilityStepOptions): void {
   const settings = ball.settings;
+  const radius = ball.radius + BALL_HURT_RADIUS_PAD;
   for (const actor of actors) {
-    if (!circleIntersectsRect(ball.x, ball.y, ball.radius, actor.rect)) continue;
+    // Prefer the live body: actor.rect may already be separated by the ball step.
+    const bounds = {
+      left: actor.body.left,
+      right: actor.body.right,
+      top: actor.body.top,
+      bottom: actor.body.bottom,
+    };
+    if (!circleIntersectsRect(ball.x, ball.y, radius, bounds)) continue;
     if (!actor.liveObject) {
       if (settings.hurtPlayer) options.onPlayerHurt();
       continue;

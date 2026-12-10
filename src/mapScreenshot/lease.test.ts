@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixture } from '../cloudflare/worker/activity/testDatabase';
-import { assertCaptureLease, CAPTURE_LEASE_MS, commitDailyZoom, releaseCapture, reserveCapture } from './lease';
+import { assertCaptureLease, CAPTURE_LEASE_MS, commitDailyZoom, releaseCapture, reserveCapture, reserveRenderLock } from './lease';
 import { testBucket } from './testBucket';
 
 let f: ReturnType<typeof fixture>;
@@ -48,6 +48,19 @@ describe('durable screenshot reservations', () => {
     await commitDailyZoom(f.env.DB, second.lease, 0.5); await releaseCapture(f.env.DB, second.lease.token);
     const third = await reserveCapture(f.env.DB, bucket, 'manual', day, Date.now());
     if (!('lease' in third)) throw new Error('Expected lease'); expect(third.lease.previousZoom).toBe(0.5);
+  });
+  it('locks a map-only render without spending a gallery slot', async () => {
+    const { bucket } = testBucket();
+    const lock = await reserveRenderLock(f.env.DB, Date.now());
+    if (!('token' in lock)) throw new Error('Expected render lock');
+    expect(f.sqlite.prepare('SELECT COUNT(*) AS n FROM map_screenshot_capture_attempts').get()).toEqual({ n: 0 });
+    expect(bucket.list).not.toHaveBeenCalled();
+    expect(await reserveCapture(f.env.DB, bucket, 'manual', day, Date.now())).toEqual({ busy: true });
+    expect(await reserveRenderLock(f.env.DB, Date.now())).toEqual({ busy: true });
+    await releaseCapture(f.env.DB, lock.token);
+    const again = await reserveRenderLock(f.env.DB, Date.now());
+    expect('token' in again).toBe(true);
+    expect(f.sqlite.prepare('SELECT COUNT(*) AS n FROM map_screenshot_capture_attempts').get()).toEqual({ n: 0 });
   });
   it('cleans at most 100 indexed old attempts per invocation', async () => {
     const insert = f.sqlite.prepare('INSERT INTO map_screenshot_capture_attempts VALUES (?,?,?,?)');
