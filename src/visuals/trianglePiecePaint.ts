@@ -1,4 +1,4 @@
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import { TILE_SIZE } from '../config/room';
 import { getTilesetByGid } from '../config/tilesets';
 import {
@@ -197,7 +197,8 @@ export function ensureTriangleTexture(
   const canvas = document.createElement('canvas');
   paintTriangleCanvas(canvas, scene, legX, legY, fill, stroke, tiles, strokeOn, backgroundOn);
   const texture = scene.textures.addCanvas(key, canvas);
-  texture?.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  // Phaser.Textures.FilterMode.NEAREST — avoid a runtime Phaser import (Node mint tests).
+  texture?.setFilter(0);
   return key;
 }
 
