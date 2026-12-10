@@ -17,7 +17,9 @@ import { brotliCompressSync, constants } from 'node:zlib';
 // play scene. Those run before the first frame, so the budget is 673.
 // 2026-11-07: 678.8 KB after Sword Hunter ramp chase (crest walks, floor contact,
 // triangle traversal) joined the same play-scene path, so the budget is 680.
-const BUDGET_KB = Number(process.env.WAMP_BOOT_JS_BUDGET_KB ?? 680);
+// 2026-12-10: 680.4 KB after triangle tile-fill paint joined live triangle textures
+// (and mint thumbs share that painter), so the budget is 681.
+const BUDGET_KB = Number(process.env.WAMP_BOOT_JS_BUDGET_KB ?? 681);
 const report = JSON.parse(readFileSync(resolve('output/build/boot-bundle.json'), 'utf8'));
 const rows = report.files.map((file) => {
   const bytes = readFileSync(resolve('dist', file));
