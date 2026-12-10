@@ -372,8 +372,8 @@ export class OverworldLiveObjectController<TEdgeWall = unknown> {
       getRoomWorldBounds: (room) => this.getRoomWorldBounds(room),
       applyDirectionalFacing: (sprite, config, directionX) =>
         this.applyDirectionalFacing(sprite, config, directionX),
-      hasSolidTerrainAtWorldPoint: (room, worldX, worldY) =>
-        hasSolidTerrainAtWorldPoint(room, worldX, worldY, this.options.getRoomOrigin),
+      hasSolidTerrainAtWorldPoint: (room, worldX, worldY) => hasSolidTerrainAtWorldPoint(room, worldX, worldY, this.options.getRoomOrigin),
+      getRoomOrigin: this.options.getRoomOrigin,
       playBounceFx: (x, y, roomCoordinates) =>
         this.options.playBounceFx(x, y, roomCoordinates),
       bouncePadVelocity: this.options.settings.bouncePadVelocity,

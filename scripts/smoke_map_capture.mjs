@@ -21,7 +21,7 @@ for (const [name, engine, width, height, touch] of [
     const click = selector => touch ? page.locator(selector).tap() : page.locator(selector).click();
     const noOverflow = async () => { const layout = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: innerWidth })); assert(layout.scroll <= width + 1 && layout.inner <= width + 1, JSON.stringify(layout)); };
     await page.goto(fixture.galleryBase + '/capture'); await page.getByRole('heading', { name: 'WAMP map screenshots' }).waitFor();
-    assert.equal(await page.locator('#capture').count(), 0); assert.equal(await page.getByRole('link', { name: 'Capture in Launch Admin' }).getAttribute('href'), '/launch-admin#map-capture');
+    assert.equal(await page.locator('#capture').count(), 0); assert.equal(await page.getByRole('link', { name: 'Capture in Launch Admin' }).count(), 0); assert.equal(await page.locator('a[href*="launch-admin"]').count(), 0);
     await noOverflow();
     const downloadLink = page.getByRole('link', { name: 'Download all (ZIP)' });
     const [zip] = await Promise.all([page.waitForEvent('download'), touch ? downloadLink.tap() : downloadLink.click()]);

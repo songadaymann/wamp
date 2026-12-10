@@ -135,4 +135,29 @@ describe('Pages standalone renderer routes', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('forwards the map-only download POST and still blocks archived capture posts', async () => {
+    const upstreamFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      expect(request.method).toBe('POST');
+      expect(request.url).toBe('https://everybodys-platformer-map-screenshots.novox-robot.workers.dev/api/capture/plain');
+      expect(request.headers.get('X-WAMP-Public-Base-Path')).toBe('/capture');
+      expect(request.headers.get('Cookie')).toBeNull();
+      return new Response(new Uint8Array([137, 80, 78, 71]), {
+        headers: { 'Content-Type': 'image/png' },
+      });
+    });
+    vi.stubGlobal('fetch', upstreamFetch);
+    try {
+      const response = await worker.fetch(
+        new Request('https://wamp.land/capture/api/capture/plain', { method: 'POST', headers: { Cookie: 'session=must-not-forward' } }),
+        { ASSETS: { fetch: vi.fn() } } satisfies PagesWorkerEnv,
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toContain('image/png');
+      expect(upstreamFetch).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

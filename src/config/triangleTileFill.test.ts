@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  normalizeTriangleTilePaint,
   trianglePixelLayer,
   triangleTilePoolIndex,
   triangleWrapDistance,
@@ -7,6 +8,15 @@ import {
 import { diagonalPatternIndex } from './selectionPattern';
 
 describe('triangle tile fill', () => {
+  it('keeps tile fill on when JSON/SQL resurrects the flag as 1', () => {
+    expect(normalizeTriangleTilePaint({
+      triangleTileFill: 1,
+      triangleTileSlopeOnly: 1,
+      triangleTileGids: [42],
+    })).toMatchObject({ fill: true, slopeOnly: true, gids: [42] });
+    expect(normalizeTriangleTilePaint({ triangleTileFill: 0 })).toMatchObject({ fill: false });
+  });
+
   it('starts each row on the hypotenuse and steps toward the vertical edge', () => {
     expect(triangleWrapDistance(3, -1, 64, -64)).toBe(0);
     expect(triangleWrapDistance(2, -1, 64, -64)).toBe(1);

@@ -118,6 +118,8 @@ export class EditorInspectorController {
   private ballStatusText: string | null = null;
   private triangleStatusText: string | null = null;
   private pinnedInspector: PinnedInspector = null;
+  /** Survives paint-mode pin clears so tile-fill edits still land on the last ramp. */
+  private lastTriangleInstanceId: string | null = null;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -126,10 +128,10 @@ export class EditorInspectorController {
   ) {
     watchTriangleSelectionRelease(() => this.releaseTriangleSelection());
     installTriangleTileSync((fields) => {
-      if (!this.scene.sys.isActive() || editorState.trianglePaintMode) return false;
-      const focused = this.getFocusedTriangle();
-      if (!focused?.instanceId) return false;
-      return this.editRuntime.utilityEdits.setTriangleTiles(focused.instanceId, fields);
+      if (!this.scene.sys.isActive()) return false;
+      const target = this.getTriangleTileSyncTarget();
+      if (!target?.instanceId) return false;
+      return this.editRuntime.utilityEdits.setTriangleTiles(target.instanceId, fields);
     });
   }
 
@@ -179,6 +181,7 @@ export class EditorInspectorController {
     this.npcStatusText = null;
     this.ballStatusText = null;
     this.triangleStatusText = null;
+    this.lastTriangleInstanceId = null;
     this.pinnedInspector = null;
   }
 
@@ -375,7 +378,9 @@ export class EditorInspectorController {
       (placed) => isTrianglePieceObjectId(placed.id),
     );
     if (clickedTriangle?.instanceId) {
+      this.rememberTriangleInstance(clickedTriangle.instanceId);
       this.pinInspector('triangle', clickedTriangle.instanceId);
+      captureTriangleStamp(clickedTriangle);
       noteTriangleSelection(clickedTriangle);
       this.triangleStatusText = null;
       this.renderInspectorUi();
@@ -501,6 +506,8 @@ export class EditorInspectorController {
   handleObjectPlaced(placed: PlacedObject | null): void {
     if (placed?.instanceId && isTrianglePieceObjectId(placed.id)) {
       captureTriangleStamp(placed);
+      noteTriangleSelection(placed);
+      this.rememberTriangleInstance(placed.instanceId);
       this.pinInspector('triangle', placed.instanceId);
       this.triangleStatusText = 'Triangle ramp placed. Drag a square handle to reshape it.';
       this.renderInspectorUi();
@@ -979,7 +986,10 @@ export class EditorInspectorController {
       this.pinnedInspector = null;
       this.triangleStatusText = null;
     }
-    if (!isTriangleEditorTool()) closeTriangleTileSession();
+    if (!isTriangleEditorTool()) {
+      this.lastTriangleInstanceId = null;
+      closeTriangleTileSession();
+    }
     if (pinned && this.scene.sys.isActive()) this.renderInspectorUi();
   }
 
@@ -1081,7 +1091,7 @@ export class EditorInspectorController {
   }
 
   setFocusedTriangleTileFill(enabled: boolean): void {
-    const focused = editorState.trianglePaintMode ? null : this.getFocusedTriangle();
+    const focused = this.getTriangleTileSyncTarget();
     if (!enabled && !canTurnOffTriangleLayer(activeTriangleLayers(focused), 'tile')) {
       this.renderInspectorUi();
       return;
@@ -1117,7 +1127,7 @@ export class EditorInspectorController {
   }
 
   setFocusedTriangleSlopeOnly(enabled: boolean): void {
-    const focused = editorState.trianglePaintMode ? null : this.getFocusedTriangle();
+    const focused = this.getTriangleTileSyncTarget();
     const fields = setTriangleSlopeOnly(focused, enabled);
     if (focused?.instanceId) this.editRuntime.utilityEdits.setTriangleTiles(focused.instanceId, fields);
     this.renderInspectorUi();
@@ -1165,12 +1175,16 @@ export class EditorInspectorController {
       (placed) => isTrianglePieceObjectId(placed.id),
     );
     if (editorState.trianglePaintMode) {
-      if (clicked?.instanceId) this.editRuntime.utilityEdits.applyTriangleStamp(clicked.instanceId);
+      if (clicked?.instanceId) {
+        this.rememberTriangleInstance(clicked.instanceId);
+        this.editRuntime.utilityEdits.applyTriangleStamp(clicked.instanceId);
+      }
       this.triangleStatusText = triangleStampStatus();
       this.renderInspectorUi();
       return true;
     }
     if (clicked?.instanceId) {
+      this.rememberTriangleInstance(clicked.instanceId);
       this.pinInspector('triangle', clicked.instanceId);
       captureTriangleStamp(clicked);
       noteTriangleSelection(clicked);
@@ -1211,6 +1225,18 @@ export class EditorInspectorController {
     if (this.pinnedInspector?.kind !== 'triangle') return null;
     const focused = this.editRuntime.getPlacedObjectByInstanceId(this.pinnedInspector.instanceId);
     return focused && isTrianglePieceObjectId(focused.id) ? focused : null;
+  }
+
+  private rememberTriangleInstance(instanceId: string): void {
+    this.lastTriangleInstanceId = instanceId;
+  }
+
+  private getTriangleTileSyncTarget(): PlacedObject | null {
+    const focused = this.getFocusedTriangle();
+    if (focused) return focused;
+    if (!this.lastTriangleInstanceId) return null;
+    const remembered = this.editRuntime.getPlacedObjectByInstanceId(this.lastTriangleInstanceId);
+    return remembered && isTrianglePieceObjectId(remembered.id) ? remembered : null;
   }
 
   private getFocusedNpc(): PlacedObject | null {

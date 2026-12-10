@@ -1,6 +1,6 @@
 import { AUTO_CAPTURE_CRON } from './config';
 import type { MapScreenshotEnv } from './capture';
-import { captureDailyMap } from './captureService';
+import { captureDailyMap, capturePlainMapDownload } from './captureService';
 import { buildGalleryHtml } from './galleryHtml';
 import {
   formatEasternMonth,
@@ -42,7 +42,6 @@ const worker = {
           screenshots: monthShots,
           allFileNames: all.map((shot) => shot.fileName),
           publicBasePath,
-          adminHref: publicBasePath ? '/launch-admin#map-capture' : env.MAP_SCREENSHOT_ADMIN_BASE_URL ? `${env.MAP_SCREENSHOT_ADMIN_BASE_URL.replace(/\/$/, '')}/launch-admin#map-capture` : null,
           monthKey,
           hasPrevMonth: true,
           hasNextMonth: nextMonth <= currentEasternMonth,
@@ -66,6 +65,23 @@ const worker = {
             uploaded: shot.uploaded?.toISOString() ?? null,
             url: `${publicBasePath}/files/${encodeURIComponent(shot.fileName)}`,
           })),
+        });
+      }
+
+      if (request.method === 'POST' && path === '/api/capture/plain') {
+        const result = await capturePlainMapDownload(env);
+        if (!result.ok || !result.pngBytes || !result.fileName || !/^wamp-map_\d{4}_\d{2}_\d{2}\.png$/.test(result.fileName)) {
+          return jsonResponse({
+            ok: false,
+            error: result.reason || result.error || 'Map download failed.',
+          }, result.busy ? 429 : 502);
+        }
+        return new Response(result.pngBytes, {
+          headers: {
+            'content-type': 'image/png',
+            'content-disposition': `attachment; filename="${result.fileName}"`,
+            'cache-control': 'private, no-store',
+          },
         });
       }
 

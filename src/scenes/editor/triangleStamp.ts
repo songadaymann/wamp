@@ -11,6 +11,7 @@ import {
   DEFAULT_TRIANGLE_STROKE,
 } from '../../config/trianglePiece';
 import { isColorPickArmed } from './colorPopover';
+import { triangleTileFieldsFromPaint } from '../../config/triangleTileFill';
 import { triangleTileFieldsFromEditor } from './triangleTileEditor';
 
 export function captureTriangleStamp(placed: PlacedObject): void {
@@ -24,6 +25,9 @@ export function captureTriangleStamp(placed: PlacedObject): void {
     triangleStampFlipY: flip.flipY,
     triangleStampStrokeOn: geometry.strokeOn,
     triangleStampBackgroundOn: geometry.backgroundOn,
+    triangleStampTileFill: geometry.tiles.fill,
+    triangleStampTileMode: geometry.tiles.mode,
+    triangleStampTileSlopeOnly: geometry.tiles.slopeOnly,
   });
 }
 
@@ -57,12 +61,20 @@ function triangleStampPlacement(tileX: number, tileY: number): {
 export function stampedTriangleFields(placed: PlacedObject): Partial<PlacedObject> {
   const geometry = normalizePlacedTriangle(placed);
   if (!geometry) return {};
+  const stampTiles = triangleTileFieldsFromEditor();
+  // Color paint must not wipe a ramp's tile texture when the stamp has fill off
+  // or the palette selection is empty (common after leaving the triangle tool).
+  const keepExistingTiles =
+    !stampTiles.triangleTileFill
+    || stampTiles.triangleTileGids.length === 0;
   return {
     triangleFill: parseHexColor(editorState.triangleStampFill, geometry.fill),
     triangleStroke: parseHexColor(editorState.triangleStampStroke, geometry.stroke),
     triangleStrokeOn: editorState.triangleStampStrokeOn,
     triangleBackgroundOn: editorState.triangleStampBackgroundOn,
-    ...triangleTileFieldsFromEditor(),
+    ...(keepExistingTiles
+      ? triangleTileFieldsFromPaint(geometry.tiles)
+      : stampTiles),
   };
 }
 

@@ -44,19 +44,24 @@ function normalizeTriangleTileGids(value: unknown): number[] {
   return gids;
 }
 
+/** JSON/SQL sometimes resurrects booleans as 0/1; only treat true/1 as on. */
+function normalizeTriangleFlag(value: unknown): boolean {
+  return value === true || value === 1;
+}
+
 export function normalizeTriangleTilePaint(placed: {
   instanceId?: string | null;
-  triangleTileFill?: boolean | null;
+  triangleTileFill?: boolean | number | null;
   triangleTileMode?: string | null;
-  triangleTileSlopeOnly?: boolean | null;
+  triangleTileSlopeOnly?: boolean | number | null;
   triangleTileFlipX?: string | null;
   triangleTileFlipY?: string | null;
   triangleTileGids?: readonly number[] | null;
 }): TriangleTilePaint {
   return {
-    fill: placed.triangleTileFill === true,
+    fill: normalizeTriangleFlag(placed.triangleTileFill),
     mode: normalizeTriangleTileMode(placed.triangleTileMode),
-    slopeOnly: placed.triangleTileSlopeOnly === true,
+    slopeOnly: normalizeTriangleFlag(placed.triangleTileSlopeOnly),
     flipX: normalizeTriangleTileFlip(placed.triangleTileFlipX),
     flipY: normalizeTriangleTileFlip(placed.triangleTileFlipY),
     gids: normalizeTriangleTileGids(placed.triangleTileGids),

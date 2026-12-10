@@ -30,6 +30,17 @@ import {
   getRoomMetadataObjectDrawRect,
 } from './roomMetadataRenderLayout';
 import { RETRO_COLORS, drawStarfieldToContext, hashStringToSeed } from '../visuals/starfieldCanvas';
+import {
+  paintTriangleCanvas,
+  sampleTilePixelsFromImageSource,
+  type TriangleTilePixelSampler,
+} from '../visuals/trianglePiecePaint';
+import {
+  isTrianglePieceObjectId,
+  normalizePlacedTriangle,
+  triangleBitmapLayout,
+} from '../config/trianglePiece';
+import type { TriangleTilePaint } from '../config/triangleTileFill';
 import { isCustomSpriteBlocked } from '../customSprites/blocklist';
 
 export interface MintedRoomRenderOptions {
@@ -352,6 +363,40 @@ async function drawObjectsForLayer(
       continue;
     }
 
+    if (isTrianglePieceObjectId(placedObject.id)) {
+      const geometry = normalizePlacedTriangle(placedObject);
+      if (!geometry) continue;
+      const canvas = document.createElement('canvas');
+      const sampleTile = await createMintTriangleTileSampler(snapshot, geometry.tiles);
+      paintTriangleCanvas(
+        canvas,
+        null,
+        geometry.legX,
+        geometry.legY,
+        geometry.fill,
+        geometry.stroke,
+        geometry.tiles,
+        geometry.strokeOn,
+        geometry.backgroundOn,
+        sampleTile,
+      );
+      const layout = triangleBitmapLayout(geometry.legX, geometry.legY);
+      const scale = tilePixelSize / TILE_SIZE;
+      context.imageSmoothingEnabled = false;
+      context.drawImage(
+        canvas,
+        0,
+        0,
+        layout.width,
+        layout.height,
+        Math.round((geometry.anchorX - layout.anchorX) * scale),
+        Math.round((geometry.anchorY - layout.anchorY) * scale),
+        Math.max(1, Math.round(layout.width * scale)),
+        Math.max(1, Math.round(layout.height * scale)),
+      );
+      continue;
+    }
+
     const objectConfig = getObjectById(placedObject.id);
     if (!objectConfig) {
       const customSprite = getCustomSpriteForObject(snapshot, placedObject.id);
@@ -459,6 +504,63 @@ function getCustomSpriteCanvas(sprite: CustomSpriteDefinition): HTMLCanvasElemen
   }
   customSpriteCanvasCache.set(cacheKey, canvas);
   return canvas;
+}
+
+async function createMintTriangleTileSampler(
+  room: RoomSnapshot,
+  tiles: TriangleTilePaint,
+): Promise<TriangleTilePixelSampler | null> {
+  if (!tiles.fill || tiles.gids.length === 0) return null;
+  const uniqueGids = [...new Set(tiles.gids)];
+  const frames = new Map<number, CanvasImageSource>();
+  for (const gid of uniqueGids) {
+    const customTile = getCustomRoomTileDefinitionForGid(room, gid);
+    if (customTile) {
+      const customCanvas = document.createElement('canvas');
+      customCanvas.width = TILE_SIZE;
+      customCanvas.height = TILE_SIZE;
+      const customContext = customCanvas.getContext('2d');
+      if (!customContext) continue;
+      drawCustomRoomTileToContext(customContext, customTile, 0, 0, TILE_SIZE);
+      frames.set(gid, customCanvas);
+      continue;
+    }
+    const tileset = getTilesetByGid(gid);
+    if (!tileset) continue;
+    try {
+      frames.set(gid, await loadAssetImage(tileset.path));
+    } catch {
+      // Soft-fail: solid fill remains if a tileset image cannot be loaded.
+    }
+  }
+  if (frames.size === 0) return null;
+  const cache = new Map<string, Uint8ClampedArray | null>();
+  const customGids = new Set(
+    uniqueGids.filter((gid) => getCustomRoomTileDefinitionForGid(room, gid) !== null),
+  );
+  return (gid, flipX, flipY) => {
+    const cacheKey = `${gid}:${flipX ? 1 : 0}:${flipY ? 1 : 0}`;
+    if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
+    const frame = frames.get(gid);
+    let pixels: Uint8ClampedArray | null = null;
+    if (frame && customGids.has(gid)) {
+      pixels = sampleTilePixelsFromImageSource(frame, 0, 0, flipX, flipY);
+    } else if (frame) {
+      const tileset = getTilesetByGid(gid);
+      if (tileset) {
+        const localIndex = gid - tileset.firstGid;
+        pixels = sampleTilePixelsFromImageSource(
+          frame,
+          (localIndex % tileset.columns) * TILE_SIZE,
+          Math.floor(localIndex / tileset.columns) * TILE_SIZE,
+          flipX,
+          flipY,
+        );
+      }
+    }
+    cache.set(cacheKey, pixels);
+    return pixels;
+  };
 }
 
 function loadAssetImage(assetPath: string): Promise<HTMLImageElement> {

@@ -52,6 +52,8 @@ export interface StitchRequest {
   starfieldDataUrl: string | null;
   /** When true (and no starfieldDataUrl), generate once with fixed seeds and return starfield PNG. */
   generateStarfield: boolean;
+  /** Title, stats, and WAMP.LAND mark. Map-only downloads set this false. */
+  showHud: boolean;
 }
 
 export function buildStitchRequest(input: {
@@ -68,6 +70,7 @@ export function buildStitchRequest(input: {
   infoInset?: number;
   starfieldDataUrl?: string | null;
   generateStarfield?: boolean;
+  showHud?: boolean;
 }): StitchRequest {
   const zoom = input.zoom;
   const starfieldDataUrl = input.starfieldDataUrl ?? null;
@@ -101,6 +104,7 @@ export function buildStitchRequest(input: {
     infoInset: input.infoInset ?? INFO_OVERLAY_INSET_PX,
     starfieldDataUrl,
     generateStarfield: input.generateStarfield ?? !starfieldDataUrl,
+    showHud: input.showHud !== false,
   };
 }
 
@@ -185,20 +189,22 @@ window.__MAP_SCREENSHOT_STITCH__ = {
       debug.stage = 'seams';
       drawSharedRoomSeams(ctx, request);
 
-      debug.stage = 'infoOverlay';
-      try {
-        await drawInfoOverlay(ctx, request);
-      } catch (error) {
-        debug.failedLabel = 'infoOverlay';
-        throw error;
-      }
+      if (request.showHud !== false) {
+        debug.stage = 'infoOverlay';
+        try {
+          await drawInfoOverlay(ctx, request);
+        } catch (error) {
+          debug.failedLabel = 'infoOverlay';
+          throw error;
+        }
 
-      debug.stage = 'cornerMark';
-      try {
-        await drawCornerMark(ctx, request);
-      } catch (error) {
-        debug.failedLabel = 'cornerMark';
-        throw error;
+        debug.stage = 'cornerMark';
+        try {
+          await drawCornerMark(ctx, request);
+        } catch (error) {
+          debug.failedLabel = 'cornerMark';
+          throw error;
+        }
       }
 
       debug.stage = 'done';

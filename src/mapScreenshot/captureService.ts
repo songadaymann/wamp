@@ -1,6 +1,6 @@
 import { renderMapScreenshot, type CaptureResult, type MapScreenshotEnv } from './capture';
 import { formatEasternDate } from './naming';
-import { assertCaptureLease, CAPTURE_LEASE_MS, CAPTURE_TIMEOUT_MS, commitDailyZoom, releaseCapture, reserveCapture } from './lease';
+import { assertCaptureLease, CAPTURE_LEASE_MS, CAPTURE_TIMEOUT_MS, commitDailyZoom, releaseCapture, reserveCapture, reserveRenderLock } from './lease';
 import { CaptureBrowserCleanupError } from './managedBrowser';
 
 /** The only capture owner: reserve before expensive work; never launch recurring idle work. */
@@ -24,6 +24,40 @@ export async function captureMapScreenshot(env: MapScreenshotEnv, mode: 'manual'
   } catch (error) {
     retainLease = controller.signal.aborted || error instanceof CaptureBrowserCleanupError;
     return { ok: false, error: error instanceof Error ? error.message : String(error), reason: 'Map capture failed. The attempt remains used.' };
+  } finally {
+    clearTimeout(timer); controller.signal.removeEventListener('abort', onAbort);
+    if (!retainLease) await releaseCapture(env.DB, lease.token);
+  }
+}
+
+/** Map-only download: same framing as the current capture, no HUD, and nothing written to the gallery. */
+export async function capturePlainMapDownload(env: MapScreenshotEnv, date = new Date()): Promise<CaptureResult> {
+  env = { ...env, DB: env.DB.withSession?.('first-primary') ?? env.DB };
+  const day = formatEasternDate(date);
+  const reservation = await reserveRenderLock(env.DB, Date.now());
+  if ('busy' in reservation) return { ok: false, busy: true, reason: 'A map capture is already running. Try again shortly.' };
+  const lease = {
+    token: reservation.token,
+    day,
+    slot: -1,
+    fileName: `wamp-map_${day}.png`,
+    previousZoom: reservation.previousZoom,
+  };
+  const controller = new AbortController();
+  let retainLease = false;
+  let onAbort: () => void = () => undefined;
+  const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(controller.signal.reason); });
+  controller.signal.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error('Map capture timed out.')), CAPTURE_TIMEOUT_MS);
+  const assertActive = async () => { controller.signal.throwIfAborted(); await assertCaptureLease(env.DB, lease.token); controller.signal.throwIfAborted(); };
+  try {
+    return await Promise.race([
+      renderMapScreenshot(env, { mode: 'manual', lease, signal: controller.signal, startedAt: date.getTime(), assertActive, hud: false, persist: false }),
+      aborted,
+    ]);
+  } catch (error) {
+    retainLease = controller.signal.aborted || error instanceof CaptureBrowserCleanupError;
+    return { ok: false, error: error instanceof Error ? error.message : String(error), reason: 'Map download failed.' };
   } finally {
     clearTimeout(timer); controller.signal.removeEventListener('abort', onAbort);
     if (!retainLease) await releaseCapture(env.DB, lease.token);

@@ -14,8 +14,12 @@ function isCapturePath(pathname: string): boolean {
     || pathname.startsWith(`${CAPTURE_PATH_PREFIX}/`);
 }
 
+function isPlainMapDownload(method: string, pathname: string): boolean {
+  return method === 'POST' && (pathname === `${CAPTURE_PATH_PREFIX}/api/capture/plain` || pathname === `${CAPTURE_PATH_PREFIX}/api/capture/plain/`);
+}
+
 async function proxyMapScreenshotGallery(request: Request, url: URL): Promise<Response> {
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
+  if (request.method !== 'GET' && request.method !== 'HEAD' && !isPlainMapDownload(request.method, url.pathname)) {
     return new Response('Method Not Allowed', {
       status: 405,
       headers: { Allow: 'GET, HEAD' },

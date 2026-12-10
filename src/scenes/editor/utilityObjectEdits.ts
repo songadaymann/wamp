@@ -108,16 +108,14 @@ export function createEditorPlacedObject(objectConfig: GameObjectConfig, tileX: 
     triangleLegX: legs?.legX ?? null,
     triangleLegY: legs?.legY ?? null,
     triangleFill: triangle
-      ? (placingTriangleTool
-        ? parseHexColor(editorState.triangleStampFill, DEFAULT_TRIANGLE_FILL)
-        : DEFAULT_TRIANGLE_FILL)
+      ? parseHexColor(editorState.triangleStampFill, DEFAULT_TRIANGLE_FILL)
       : null,
     triangleStroke: triangle
-      ? (placingTriangleTool
-        ? parseHexColor(editorState.triangleStampStroke, DEFAULT_TRIANGLE_STROKE)
-        : DEFAULT_TRIANGLE_STROKE)
+      ? parseHexColor(editorState.triangleStampStroke, DEFAULT_TRIANGLE_STROKE)
       : null,
-    ...(triangle && placingTriangleTool
+    // Always bake the current stamp tile settings onto new ramps. Object-tool
+    // placement used to leave tile fill null, so publish stored solid ramps.
+    ...(triangle
       ? triangleTileFieldsFromEditor()
       : {
           triangleTileFill: null,
@@ -127,12 +125,8 @@ export function createEditorPlacedObject(objectConfig: GameObjectConfig, tileX: 
           triangleTileFlipY: null,
           triangleTileGids: null,
         }),
-    triangleStrokeOn: triangle
-      ? (placingTriangleTool ? editorState.triangleStampStrokeOn : true)
-      : null,
-    triangleBackgroundOn: triangle
-      ? (placingTriangleTool ? editorState.triangleStampBackgroundOn : true)
-      : null,
+    triangleStrokeOn: triangle ? editorState.triangleStampStrokeOn : null,
+    triangleBackgroundOn: triangle ? editorState.triangleStampBackgroundOn : null,
   };
 }
 
