@@ -6,7 +6,7 @@ import {
 } from '../../../config';
 import {
   isFloorTriangle,
-  normalizePlacedTriangle,
+  readPlacedTriangleBounds,
   triangleFloorHighTip,
   triangleFloorSurfaceYAt,
   triangleSupportsFeetAt,
@@ -32,7 +32,7 @@ export function hasSwordsmanTriangleCrestContinuation(
   let nearTip: { x: number; y: number } | null = null;
 
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry || !isFloorTriangle(geometry.legY) || geometry.legX === 0) {
       continue;
     }
@@ -61,7 +61,7 @@ export function hasSwordsmanTriangleCrestContinuation(
 
   const probeX = nearTip.x + directionX * 6;
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry || !isFloorTriangle(geometry.legY) || geometry.legX === 0) {
       continue;
     }
@@ -191,7 +191,7 @@ export function hasTriangleFloorSupport(
   const feetY = body.bottom;
   for (const feetX of [body.center.x, body.left + 1, body.right - 1]) {
     for (const placed of room.placedObjects) {
-      const geometry = normalizePlacedTriangle(placed);
+      const geometry = readPlacedTriangleBounds(placed);
       if (!geometry) {
         continue;
       }
@@ -233,7 +233,7 @@ function hasTriangleFloorNearWorldPoint(
   origin: RoomOrigin,
 ): boolean {
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry) {
       continue;
     }
@@ -283,7 +283,7 @@ function hasTriangleFloorSupportAtWorldPoint(
   origin: RoomOrigin,
 ): boolean {
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry) {
       continue;
     }

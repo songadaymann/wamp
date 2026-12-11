@@ -10,7 +10,7 @@ import {
 } from '../../../config';
 import {
   isFloorTriangle,
-  normalizePlacedTriangle,
+  readPlacedTriangleBounds,
   pointInTriangle,
   separationFromTriangle,
   triangleDownhillSignX,
@@ -136,7 +136,7 @@ export function hasTriangleFloorSupportAtWorldPoint(
 ): boolean {
   const origin = getRoomOrigin(room.coordinates);
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry) continue;
     if (
       triangleSupportsFeetAt(
@@ -169,7 +169,7 @@ export function hasTriangleFloorNearWorldPoint(
 ): boolean {
   const origin = getRoomOrigin(room.coordinates);
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry) continue;
     const surfaceY = triangleFloorSurfaceYAt(
       origin.x + geometry.anchorX,
@@ -233,7 +233,7 @@ export function flyingEnemyResolveTriangles(
   let pushX = 0;
 
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry || geometry.legX === 0) continue;
     const anchorX = origin.x + geometry.anchorX;
     const anchorY = origin.y + geometry.anchorY;
@@ -542,7 +542,7 @@ export function getTriangleVerticalContactSide(
   let bestDist = Number.POSITIVE_INFINITY;
 
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry || geometry.legX === 0) {
       continue;
     }

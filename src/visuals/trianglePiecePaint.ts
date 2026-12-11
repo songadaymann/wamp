@@ -9,9 +9,7 @@ import {
 } from '../config/triangleTileFill';
 import {
   hexToRgb,
-  pointInTriangle,
   triangleBitmapLayout,
-  trianglePixelIsStroke,
   triangleTextureKey,
   triangleVertices,
   type TriangleGeometry,
@@ -26,6 +24,32 @@ export type TriangleTilePixelSampler = (
   flipY: boolean,
 ) => Uint8ClampedArray | null;
 
+const CUSTOM_ROOM_TILE_FIRST_GID = 10_000;
+const MAX_TRIANGLE_TEXTURES = 96;
+
+let sharedTileScratchCanvas: HTMLCanvasElement | null = null;
+let sharedTileScratchContext: CanvasRenderingContext2D | null = null;
+
+const tilePixelsByTextureManager = new WeakMap<
+  Phaser.Textures.TextureManager,
+  Map<number, Uint8ClampedArray>
+>();
+const triangleLruByTextureManager = new WeakMap<
+  Phaser.Textures.TextureManager,
+  Map<string, number>
+>();
+
+function getTileScratchContext(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!sharedTileScratchCanvas) {
+    sharedTileScratchCanvas = document.createElement('canvas');
+    sharedTileScratchCanvas.width = TILE_SIZE;
+    sharedTileScratchCanvas.height = TILE_SIZE;
+    sharedTileScratchContext = sharedTileScratchCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  return sharedTileScratchContext;
+}
+
 export function sampleTilePixelsFromImageSource(
   source: CanvasImageSource,
   sx: number,
@@ -33,12 +57,10 @@ export function sampleTilePixelsFromImageSource(
   flipX: boolean,
   flipY: boolean,
 ): Uint8ClampedArray | null {
-  if (typeof document === 'undefined') return null;
-  const tileCanvas = document.createElement('canvas');
-  tileCanvas.width = TILE_SIZE;
-  tileCanvas.height = TILE_SIZE;
-  const tileContext = tileCanvas.getContext('2d', { willReadFrequently: true });
+  const tileContext = getTileScratchContext();
   if (!tileContext) return null;
+  tileContext.setTransform(1, 0, 0, 1, 0, 0);
+  tileContext.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
   tileContext.imageSmoothingEnabled = false;
   tileContext.translate(flipX ? TILE_SIZE : 0, flipY ? TILE_SIZE : 0);
   tileContext.scale(flipX ? -1 : 1, flipY ? -1 : 1);
@@ -46,38 +68,52 @@ export function sampleTilePixelsFromImageSource(
   return tileContext.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data;
 }
 
+function getTilePixelCache(textures: Phaser.Textures.TextureManager): Map<number, Uint8ClampedArray> {
+  let cache = tilePixelsByTextureManager.get(textures);
+  if (!cache) {
+    cache = new Map();
+    tilePixelsByTextureManager.set(textures, cache);
+  }
+  return cache;
+}
+
 function sceneTilePixels(
   scene: Phaser.Scene,
-  cache: Map<string, Uint8ClampedArray | null>,
+  cache: Map<number, Uint8ClampedArray>,
   gid: number,
   flipX: boolean,
   flipY: boolean,
 ): Uint8ClampedArray | null {
-  const cacheKey = `${gid}:${flipX ? 1 : 0}:${flipY ? 1 : 0}`;
-  if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
-  const tileset = getTilesetByGid(gid);
-  let pixels: Uint8ClampedArray | null = null;
-  if (tileset && scene.textures.exists(tileset.key)) {
-    const source = scene.textures.get(tileset.key).getSourceImage() as CanvasImageSource | null;
-    if (source) {
-      const localIndex = gid - tileset.firstGid;
-      const col = localIndex % tileset.columns;
-      const row = Math.floor(localIndex / tileset.columns);
-      pixels = sampleTilePixelsFromImageSource(
-        source,
-        col * TILE_SIZE,
-        row * TILE_SIZE,
-        flipX,
-        flipY,
-      );
-    }
+  const cacheable = gid < CUSTOM_ROOM_TILE_FIRST_GID;
+  const cacheKey = (gid << 2) | (flipX ? 2 : 0) | (flipY ? 1 : 0);
+  if (cacheable) {
+    const cached = cache.get(cacheKey);
+    if (cached) return cached;
   }
-  cache.set(cacheKey, pixels);
+  const tileset = getTilesetByGid(gid);
+  if (!tileset || !scene.textures.exists(tileset.key)) {
+    return null;
+  }
+  const source = scene.textures.get(tileset.key).getSourceImage() as CanvasImageSource | null;
+  if (!source) return null;
+  const localIndex = gid - tileset.firstGid;
+  const col = localIndex % tileset.columns;
+  const row = Math.floor(localIndex / tileset.columns);
+  const pixels = sampleTilePixelsFromImageSource(
+    source,
+    col * TILE_SIZE,
+    row * TILE_SIZE,
+    flipX,
+    flipY,
+  );
+  if (pixels && cacheable) {
+    cache.set(cacheKey, pixels);
+  }
   return pixels;
 }
 
 function createSceneTriangleTileSampler(scene: Phaser.Scene): TriangleTilePixelSampler {
-  const cache = new Map<string, Uint8ClampedArray | null>();
+  const cache = getTilePixelCache(scene.textures);
   return (gid, flipX, flipY) => sceneTilePixels(scene, cache, gid, flipX, flipY);
 }
 
@@ -88,6 +124,24 @@ function triangleTileSourcesReady(scene: Phaser.Scene, gids: readonly number[]):
     if (!tileset || !scene.textures.exists(tileset.key)) return false;
   }
   return gids.length > 0;
+}
+
+function pointInTriangleXY(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+): boolean {
+  const d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+  const d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+  const d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNeg && hasPos);
 }
 
 export function paintTriangleCanvas(
@@ -108,74 +162,170 @@ export function paintTriangleCanvas(
   const context = canvas.getContext('2d');
   if (!context) return;
   const image = context.createImageData(layout.width, layout.height);
+  const data = image.data;
   const verts = triangleVertices(layout.anchorX, layout.anchorY, legX, legY);
+  const ax = verts.rightAngle.x;
+  const ay = verts.rightAngle.y;
+  const bx = verts.horizontal.x;
+  const by = verts.horizontal.y;
+  const cx = verts.vertical.x;
+  const cy = verts.vertical.y;
   const fillRgb = hexToRgb(fill);
   const strokeRgb = hexToRgb(stroke);
-  const points = [verts.rightAngle, verts.horizontal, verts.vertical];
-  const contains = (point: { x: number; y: number }) => pointInTriangle(point, points[0], points[1], points[2]);
+  const fillR = fillRgb.r;
+  const fillG = fillRgb.g;
+  const fillB = fillRgb.b;
+  const strokeR = strokeRgb.r;
+  const strokeG = strokeRgb.g;
+  const strokeB = strokeRgb.b;
   const sceneSampler = sampleTile ?? (scene ? createSceneTriangleTileSampler(scene) : null);
   const tileFill = Boolean(tiles?.fill && tiles.gids.length > 0 && sceneSampler);
-  for (let y = 0; y < layout.height; y += 1) {
-    for (let x = 0; x < layout.width; x += 1) {
-      const point = { x: x + 0.5, y: y + 0.5 };
-      if (!contains(point)) continue;
-      const cellX = Math.floor((point.x - layout.anchorX) / TILE_SIZE);
-      const cellY = Math.floor((point.y - layout.anchorY) / TILE_SIZE);
+  const width = layout.width;
+  const height = layout.height;
+  const anchorX = layout.anchorX;
+  const anchorY = layout.anchorY;
+
+  for (let y = 0; y < height; y += 1) {
+    const py = y + 0.5;
+    const relY = py - anchorY;
+    const cellY = Math.floor(relY / TILE_SIZE);
+    const localY = Math.floor(relY) - cellY * TILE_SIZE;
+    const sampleY = ((localY % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
+    const sampleRowOffset = sampleY * TILE_SIZE;
+    const rowOffset = y * width;
+
+    let cachedCellX = Number.NaN;
+    let cachedTilePixels: Uint8ClampedArray | null = null;
+
+    for (let x = 0; x < width; x += 1) {
+      const px = x + 0.5;
+      if (!pointInTriangleXY(px, py, ax, ay, bx, by, cx, cy)) continue;
+
       let tileAlpha: number | null = null;
-      let sample: { r: number; g: number; b: number; a: number } | null = null;
+      let sampleR = 0;
+      let sampleG = 0;
+      let sampleB = 0;
+      let sampleA = 0;
+      let hasSample = false;
+
       if (tileFill && tiles && sceneSampler) {
-        const poolIndex = triangleTilePoolIndex(
-          tiles.mode,
-          cellX,
-          cellY,
-          legX,
-          legY,
-          tiles.gids.length,
-          tiles.instanceKey,
-          tiles.slopeOnly,
-        );
-        const gid = tiles.gids[poolIndex];
-        const flipX = triangleCellFlip(tiles.flipX, tiles.instanceKey, 'x', cellX, cellY);
-        const flipY = triangleCellFlip(tiles.flipY, tiles.instanceKey, 'y', cellX, cellY);
-        const pixels = sceneSampler(gid, flipX, flipY);
-        if (pixels) {
-          const localX = Math.floor(point.x - layout.anchorX) - cellX * TILE_SIZE;
-          const localY = Math.floor(point.y - layout.anchorY) - cellY * TILE_SIZE;
+        const relX = px - anchorX;
+        const cellX = Math.floor(relX / TILE_SIZE);
+        if (cellX !== cachedCellX) {
+          cachedCellX = cellX;
+          const poolIndex = triangleTilePoolIndex(
+            tiles.mode,
+            cellX,
+            cellY,
+            legX,
+            legY,
+            tiles.gids.length,
+            tiles.instanceKey,
+            tiles.slopeOnly,
+          );
+          const gid = tiles.gids[poolIndex];
+          const flipX = triangleCellFlip(tiles.flipX, tiles.instanceKey, 'x', cellX, cellY);
+          const flipY = triangleCellFlip(tiles.flipY, tiles.instanceKey, 'y', cellX, cellY);
+          cachedTilePixels = sceneSampler(gid, flipX, flipY);
+        }
+        if (cachedTilePixels) {
+          const localX = Math.floor(relX) - cellX * TILE_SIZE;
           const sampleX = ((localX % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
-          const sampleY = ((localY % TILE_SIZE) + TILE_SIZE) % TILE_SIZE;
-          const sampleOffset = (sampleY * TILE_SIZE + sampleX) * 4;
-          sample = {
-            r: pixels[sampleOffset],
-            g: pixels[sampleOffset + 1],
-            b: pixels[sampleOffset + 2],
-            a: pixels[sampleOffset + 3],
-          };
-          tileAlpha = sample.a;
+          const sampleOffset = (sampleRowOffset + sampleX) * 4;
+          sampleR = cachedTilePixels[sampleOffset];
+          sampleG = cachedTilePixels[sampleOffset + 1];
+          sampleB = cachedTilePixels[sampleOffset + 2];
+          sampleA = cachedTilePixels[sampleOffset + 3];
+          tileAlpha = sampleA;
+          hasSample = true;
         }
       }
-      const onStroke = strokeOn && trianglePixelIsStroke(x, y, contains);
+
+      const onStroke = strokeOn && (
+        !pointInTriangleXY(px - 1, py, ax, ay, bx, by, cx, cy)
+        || !pointInTriangleXY(px + 1, py, ax, ay, bx, by, cx, cy)
+        || !pointInTriangleXY(px, py - 1, ax, ay, bx, by, cx, cy)
+        || !pointInTriangleXY(px, py + 1, ax, ay, bx, by, cx, cy)
+      );
       const layer = trianglePixelLayer(onStroke ? 0 : Number.POSITIVE_INFINITY, tileFill ? tileAlpha : null);
       if (layer === 'background' && !backgroundOn) continue;
-      const flatTile = layer === 'tile' && sample && !backgroundOn;
-      const color = layer === 'stroke'
-        ? strokeRgb
-        : layer === 'tile' && sample
-          ? flatTile
-            ? { r: sample.r, g: sample.g, b: sample.b }
-            : {
-                r: Math.round(sample.r * (sample.a / 255) + fillRgb.r * (1 - sample.a / 255)),
-                g: Math.round(sample.g * (sample.a / 255) + fillRgb.g * (1 - sample.a / 255)),
-                b: Math.round(sample.b * (sample.a / 255) + fillRgb.b * (1 - sample.a / 255)),
-              }
-          : fillRgb;
-      const offset = (y * layout.width + x) * 4;
-      image.data[offset] = color.r;
-      image.data[offset + 1] = color.g;
-      image.data[offset + 2] = color.b;
-      image.data[offset + 3] = flatTile && sample ? sample.a : 255;
+
+      const offset = (rowOffset + x) * 4;
+      if (layer === 'stroke') {
+        data[offset] = strokeR;
+        data[offset + 1] = strokeG;
+        data[offset + 2] = strokeB;
+        data[offset + 3] = 255;
+      } else if (layer === 'tile' && hasSample) {
+        if (!backgroundOn) {
+          data[offset] = sampleR;
+          data[offset + 1] = sampleG;
+          data[offset + 2] = sampleB;
+          data[offset + 3] = sampleA;
+        } else {
+          const alpha = sampleA / 255;
+          const invAlpha = 1 - alpha;
+          data[offset] = Math.round(sampleR * alpha + fillR * invAlpha);
+          data[offset + 1] = Math.round(sampleG * alpha + fillG * invAlpha);
+          data[offset + 2] = Math.round(sampleB * alpha + fillB * invAlpha);
+          data[offset + 3] = 255;
+        }
+      } else {
+        data[offset] = fillR;
+        data[offset + 1] = fillG;
+        data[offset + 2] = fillB;
+        data[offset + 3] = 255;
+      }
     }
   }
   context.putImageData(image, 0, 0);
+}
+
+function collectReferencedTriangleKeys(scene: Phaser.Scene): Set<string> {
+  const referenced = new Set<string>();
+  const scenes = scene.game?.scene?.scenes ?? [scene];
+  const visitList = (list: readonly unknown[] | undefined) => {
+    if (!list) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as { texture?: { key?: string }; list?: readonly unknown[] };
+      const key = obj.texture?.key;
+      if (typeof key === 'string' && key.startsWith('triangle-piece:')) {
+        referenced.add(key);
+      }
+      if (Array.isArray(obj.list)) {
+        visitList(obj.list);
+      }
+    }
+  };
+  for (const candidate of scenes) {
+    visitList(candidate?.children?.list);
+  }
+  return referenced;
+}
+
+function touchTriangleTextureLru(scene: Phaser.Scene, key: string): void {
+  const textures = scene.textures;
+  let lru = triangleLruByTextureManager.get(textures);
+  if (!lru) {
+    lru = new Map();
+    triangleLruByTextureManager.set(textures, lru);
+  }
+  lru.delete(key);
+  lru.set(key, 1);
+  if (lru.size <= MAX_TRIANGLE_TEXTURES) return;
+  if (typeof textures.remove !== 'function') return;
+
+  const referenced = collectReferencedTriangleKeys(scene);
+  referenced.add(key);
+  for (const oldKey of lru.keys()) {
+    if (lru.size <= MAX_TRIANGLE_TEXTURES) break;
+    if (referenced.has(oldKey)) continue;
+    lru.delete(oldKey);
+    if (textures.exists(oldKey)) {
+      textures.remove(oldKey);
+    }
+  }
 }
 
 export function ensureTriangleTexture(
@@ -193,12 +343,20 @@ export function ensureTriangleTexture(
   const baseKey = triangleTextureKey(legX, legY, fill, stroke, tiles, strokeOn, backgroundOn);
   // Avoid permanently caching a solid fallback under the tiled key when tilesets are not ready yet.
   const key = tilesReady ? baseKey : `${baseKey}:pending`;
-  if (scene.textures.exists(key)) return key;
+  if (scene.textures.exists(key)) {
+    touchTriangleTextureLru(scene, key);
+    return key;
+  }
   const canvas = document.createElement('canvas');
   paintTriangleCanvas(canvas, scene, legX, legY, fill, stroke, tiles, strokeOn, backgroundOn);
-  const texture = scene.textures.addCanvas(key, canvas);
+  // Plain static image texture (F304) avoids CanvasTexture's blocking ImageData readback & extra copy,
+  // while keeping this file free of runtime Phaser imports for Node mint tests.
+  const texture = typeof scene.textures.addImage === 'function'
+    ? scene.textures.addImage(key, canvas as unknown as HTMLImageElement)
+    : scene.textures.addCanvas(key, canvas);
   // Phaser.Textures.FilterMode.NEAREST — avoid a runtime Phaser import (Node mint tests).
   texture?.setFilter(0);
+  touchTriangleTextureLru(scene, key);
   return key;
 }
 

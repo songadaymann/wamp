@@ -85,6 +85,18 @@ export interface UtilityStepOptions {
   onBounce: (x: number, y: number, coordinates: { x: number; y: number }) => void;
 }
 
+const syncedTriangleState = new WeakMap<LoadedRoomObject, unknown>();
+
+function needsTriangleSpriteSync(liveObject: LoadedRoomObject): boolean {
+  const triangle = liveObject.triangle;
+  if (!triangle) return false;
+  const textureKey = liveObject.sprite.texture?.key;
+  if (!textureKey || textureKey === '__MISSING' || textureKey.endsWith(':pending')) {
+    return true;
+  }
+  return syncedTriangleState.get(liveObject) !== triangle;
+}
+
 export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   const dt = Math.max(options.delta / 1000, 1 / 120);
   let playerOnSlope = false;
@@ -92,12 +104,33 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   let playerStompSliding = false;
   const forceSlopeSlide = options.playerButtStomping === true || options.slopeSlide?.active === true;
   const entries: Array<{ room: UtilityRoom; liveObject: LoadedRoomObject; state: BallSimState }> = [];
+  const activeTriangles: Array<{
+    geometry: TriangleSolid;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  }> = [];
 
   for (const room of options.rooms) {
     for (const liveObject of room.liveObjects) {
       if (!liveObject.sprite.active) continue;
       if (isTrianglePieceObjectId(liveObject.config.id)) {
-        syncTriangleSprite(liveObject);
+        if (needsTriangleSpriteSync(liveObject)) {
+          syncTriangleSprite(liveObject);
+          syncedTriangleState.set(liveObject, liveObject.triangle);
+        }
+        const geometry = triangleGeometry(liveObject);
+        if (geometry) {
+          activeTriangles.push({
+            geometry,
+            minX: Math.min(geometry.anchorX, geometry.anchorX + geometry.legX),
+            maxX: Math.max(geometry.anchorX, geometry.anchorX + geometry.legX),
+            minY: Math.min(geometry.anchorY, geometry.anchorY + geometry.legY),
+            maxY: Math.max(geometry.anchorY, geometry.anchorY + geometry.legY),
+          });
+        }
+        continue;
       }
       if (!isRollingBallObjectId(liveObject.config.id) || !liveObject.ball) continue;
       let state = options.states.get(liveObject);
@@ -111,10 +144,13 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
       entries.push({ room, liveObject, state });
     }
   }
-  const balls = entries.map((entry) => entry.state);
 
-  const solids = collectSolids(options.rooms, balls);
-  const triangles = collectTriangles(options.rooms);
+  // Fast path: rooms with neither rolling balls nor triangle ramps need zero 60 Hz solid/actor scanning.
+  if (entries.length === 0 && activeTriangles.length === 0) {
+    if (options.slopeSlide) options.slopeSlide.active = false;
+    return false;
+  }
+
   const actors = collectActors(
     options.rooms,
     options.playerBody,
@@ -123,90 +159,109 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   );
 
   const rolling: typeof entries = [];
-  for (const entry of entries) {
-    const environment = sampleBallEnvironment(entry.state, options.sampleEnvironment);
-    if (environment.onDamage) {
-      options.onDestroy(entry.room, entry.liveObject);
-      continue;
+  if (entries.length > 0) {
+    const balls = entries.map((entry) => entry.state);
+    const solids = collectSolids(options.rooms, balls);
+    const triangles = activeTriangles.map((entry) => entry.geometry);
+    const actorRects = actors.map((actor) => actor.rect);
+
+    for (const entry of entries) {
+      const environment = sampleBallEnvironment(entry.state, options.sampleEnvironment);
+      if (environment.onDamage) {
+        options.onDestroy(entry.room, entry.liveObject);
+        continue;
+      }
+      const gravity = getGravityVector(environment.gravityDirection);
+      const inWater = environment.inWater;
+      const sticky = environment.onSticky;
+      entry.state.pushScale = sticky ? BALL_STICKY_PUSH_SCALE : 1;
+      const result = stepRollingBalls({
+        balls: [entry.state],
+        deltaSeconds: dt,
+        gravityX: gravity.x,
+        gravityY: gravity.y,
+        gravityAccel: BALL_GRAVITY * (inWater ? BALL_WATER_GRAVITY_FACTOR * entry.state.weight : 1),
+        maxSpeed: inWater
+          ? Math.min(BALL_MAX_SPEED, BALL_WATER_MAX_SPEED * entry.state.weight)
+          : BALL_MAX_SPEED,
+        inWater,
+        windX: environment.windX,
+        conveyorX: environment.conveyorX,
+        groundDrag: sticky ? BALL_STICKY_DRAG : environment.onIce ? BALL_ICE_DRAG : undefined,
+        bounce: environment.onBounce,
+        now: options.now,
+        solids,
+        triangles,
+        actors: actorRects,
+      });
+      if (result.bounced) {
+        options.onBounce(entry.state.x, entry.state.y, entry.room.room.coordinates);
+      }
+      if (entry.state.grounded) {
+        options.supportCrumbling?.(ballProbe(entry.state), environment.gravityDirection);
+      }
+      for (const correction of result.actorCorrections) {
+        const actor = actors[correction.index];
+        actor.correction.dx += correction.dx;
+        actor.correction.dy += correction.dy;
+        actor.correction.dvx += correction.dvx;
+        actor.correction.dvy += correction.dvy;
+      }
+      rolling.push(entry);
     }
-    const gravity = getGravityVector(environment.gravityDirection);
-    const inWater = environment.inWater;
-    const sticky = environment.onSticky;
-    entry.state.pushScale = sticky ? BALL_STICKY_PUSH_SCALE : 1;
-    const result = stepRollingBalls({
-      balls: [entry.state],
-      deltaSeconds: dt,
-      gravityX: gravity.x,
-      gravityY: gravity.y,
-      gravityAccel: BALL_GRAVITY * (inWater ? BALL_WATER_GRAVITY_FACTOR * entry.state.weight : 1),
-      maxSpeed: inWater
-        ? Math.min(BALL_MAX_SPEED, BALL_WATER_MAX_SPEED * entry.state.weight)
-        : BALL_MAX_SPEED,
-      inWater,
-      windX: environment.windX,
-      conveyorX: environment.conveyorX,
-      groundDrag: sticky ? BALL_STICKY_DRAG : environment.onIce ? BALL_ICE_DRAG : undefined,
-      bounce: environment.onBounce,
-      now: options.now,
-      solids,
-      triangles,
-      actors: actors.map((actor) => actor.rect),
+    separateBalls(rolling.map((entry) => entry.state));
+
+    // Hurt against bodies before corrections shove them out of the ball. Physics
+    // already clears actor.rect, so a post-move overlap check misses the touch.
+    rolling.forEach(({ state: ball }) => {
+      hurtOverlaps(ball, actors, options);
     });
-    if (result.bounced) {
-      options.onBounce(entry.state.x, entry.state.y, entry.room.room.coordinates);
-    }
-    if (entry.state.grounded) {
-      options.supportCrumbling?.(ballProbe(entry.state), environment.gravityDirection);
-    }
-    for (const correction of result.actorCorrections) {
-      const actor = actors[correction.index];
-      actor.correction.dx += correction.dx;
-      actor.correction.dy += correction.dy;
-      actor.correction.dvx += correction.dvx;
-      actor.correction.dvy += correction.dvy;
-    }
-    rolling.push(entry);
+
+    actors.forEach((actor, index) => {
+      const correction = lastActorCorrection(actors, index);
+      if (!correction) return;
+      const facing = actor.liveObject?.runtime.directionX ?? 0;
+      moveActor(actor, correction.dx, correction.dy, correction.dvx, correction.dvy);
+      maybeReverseNpcFromBallPush(actor, correction, facing);
+    });
   }
-  separateBalls(rolling.map((entry) => entry.state));
 
-  // Hurt against bodies before corrections shove them out of the ball. Physics
-  // already clears actor.rect, so a post-move overlap check misses the touch.
-  rolling.forEach(({ state: ball }) => {
-    hurtOverlaps(ball, actors, options);
-  });
-
-  actors.forEach((actor, index) => {
-    const correction = lastActorCorrection(actors, index);
-    if (!correction) return;
-    const facing = actor.liveObject?.runtime.directionX ?? 0;
-    moveActor(actor, correction.dx, correction.dy, correction.dvx, correction.dvy);
-    maybeReverseNpcFromBallPush(actor, correction, facing);
-  });
-
-  for (const room of options.rooms) {
-    for (const triangle of room.liveObjects) {
-      const geometry = triangleGeometry(triangle);
-      if (!geometry) continue;
-      for (const actor of actors) {
-        const supported = supportActor(actor, geometry, dt, forceSlopeSlide && actor.liveObject === null);
-        if (!supported || actor.liveObject !== null) continue;
-        playerOnSlope = true;
-        if (forceSlopeSlide && isButtStompSlideTriangle(geometry.legX, geometry.legY)) {
-          playerStompSliding = true;
-        }
+  const BROAD_PHASE_MARGIN_PX = 16;
+  for (const tri of activeTriangles) {
+    const triMinX = tri.minX - BROAD_PHASE_MARGIN_PX;
+    const triMaxX = tri.maxX + BROAD_PHASE_MARGIN_PX;
+    const triMinY = tri.minY - BROAD_PHASE_MARGIN_PX;
+    const triMaxY = tri.maxY + BROAD_PHASE_MARGIN_PX;
+    for (const actor of actors) {
+      const body = actor.body;
+      if (
+        body.right < triMinX
+        || body.left > triMaxX
+        || body.bottom < triMinY
+        || body.top > triMaxY
+      ) {
+        continue;
+      }
+      const supported = supportActor(actor, tri.geometry, dt, forceSlopeSlide && actor.liveObject === null);
+      if (!supported || actor.liveObject !== null) continue;
+      playerOnSlope = true;
+      if (forceSlopeSlide && isButtStompSlideTriangle(tri.geometry.legX, tri.geometry.legY)) {
+        playerStompSliding = true;
       }
     }
   }
 
   if (options.slopeSlide) options.slopeSlide.active = playerStompSliding;
-  if (seatActorsOnBalls(actors, rolling.map((entry) => entry.state))) playerOnBall = true;
+  if (rolling.length > 0) {
+    if (seatActorsOnBalls(actors, rolling.map((entry) => entry.state))) playerOnBall = true;
 
-  rolling.forEach(({ liveObject, state: ball }) => {
-    presentBall(liveObject, ball);
-    launchFromPads(ball, liveObject, options);
-    // Seating can put feet on a damaging ball without the pre-move pass catching it.
-    hurtOverlaps(ball, actors, options);
-  });
+    rolling.forEach(({ liveObject, state: ball }) => {
+      presentBall(liveObject, ball);
+      launchFromPads(ball, liveObject, options);
+      // Seating can put feet on a damaging ball without the pre-move pass catching it.
+      hurtOverlaps(ball, actors, options);
+    });
+  }
 
   return playerOnSlope || playerOnBall;
 }
@@ -375,18 +430,6 @@ function pushBodySolid(
     vy,
     kind,
   });
-}
-
-function collectTriangles(rooms: UtilityRoom[]): TriangleSolid[] {
-  const triangles: TriangleSolid[] = [];
-  for (const room of rooms) {
-    for (const liveObject of room.liveObjects) {
-      const geometry = triangleGeometry(liveObject);
-      if (!geometry) continue;
-      triangles.push(geometry);
-    }
-  }
-  return triangles;
 }
 
 function triangleGeometry(liveObject: LoadedRoomObject): TriangleSolid | null {
