@@ -45,7 +45,7 @@ import {
   type PlayerGravityDirection,
   type SpecialTilePlayerEnvironment,
 } from './specialTiles';
-import { resolveHorizontalWallContactSide } from './liveObjects/swordsmanFloorContact';
+import { resolveHorizontalWallContactSide } from './liveObjects/triangleFloorSupport';
 
 const FORGIVEN_JUMP_MIN_RISE_MS = 70;
 const WALL_JUMP_STEER_BACK_MS = 120;

@@ -1,4 +1,4 @@
-import { OwnerCollectionReminder, type OwnerCollectionContext } from '../../ui/setup/ownerCollectionReminder';
+import type { OwnerCollectionContext, OwnerCollectionReminder } from '../../ui/setup/ownerCollectionReminder';
 import type { RoomCoordinates } from '../../persistence/roomModel';
 import {
   MULTIPLAYER_MODE_LIST,
@@ -215,7 +215,9 @@ export interface OverworldOnlineRosterViewEntry {
 }
 
 export class OverworldHudBridge {
-  private readonly collectionReminder: OwnerCollectionReminder;
+  private collectionReminder: OwnerCollectionReminder | null = null;
+  private collectionReminderLoading = false;
+  private pendingCollectionReminder: OwnerCollectionContext | null = null;
   private readonly hudRoot: HTMLElement | null;
   private readonly selectedTitleEl: HTMLElement | null;
   private readonly selectedSubtitleEl: HTMLElement | null;
@@ -467,7 +469,6 @@ export class OverworldHudBridge {
   };
 
   constructor(private readonly doc: Document = document) {
-    this.collectionReminder = new OwnerCollectionReminder(doc, () => { void runtimeConfig.onEditRoom(true); });
     this.hudRoot = this.doc.getElementById('world-hud');
     this.selectedTitleEl = this.doc.getElementById('world-selected-title');
     this.selectedSubtitleEl = this.doc.getElementById('world-selected-subtitle');
@@ -584,7 +585,7 @@ export class OverworldHudBridge {
     this.setText(this.selectedTitleEl, viewModel.selectedTitleText);
     this.setText(this.selectedSubtitleEl, viewModel.selectedSubtitleText);
     this.setTitleSize(this.selectedTitleEl, viewModel.selectedTitleSize);
-    this.collectionReminder.update(viewModel.collectionReminder ?? null);
+    this.updateCollectionReminder(viewModel.collectionReminder ?? null);
     this.setTitleTone(viewModel.selectedTitleTone);
     this.renderSelectedCreator(
       viewModel.selectedCreatorCardVisible,
@@ -698,7 +699,8 @@ export class OverworldHudBridge {
   }
 
   destroy(): void {
-    this.collectionReminder.destroy();
+    this.collectionReminder?.destroy();
+    this.pendingCollectionReminder = null;
     this.setGhostRaceInfo(null);
     this.destroyed = true;
     this.playersOnlineWrapEl?.removeEventListener('pointerenter', this.handlePlayersOnlinePointerEnter);
@@ -730,6 +732,28 @@ export class OverworldHudBridge {
     this.fitButton?.removeEventListener('click', this.handleFitWorldClick);
     this.doc.removeEventListener('pointerdown', this.handleDocumentPointerDown, true);
     this.doc.removeEventListener('keydown', this.handleDocumentKeyDown, true);
+  }
+
+  private updateCollectionReminder(context: OwnerCollectionContext | null): void {
+    this.pendingCollectionReminder = context;
+    if (this.collectionReminder) {
+      this.collectionReminder.update(context);
+      return;
+    }
+    if (!context || this.doc.documentElement.dataset.wallet !== 'yes' || this.collectionReminderLoading) {
+      return;
+    }
+    this.collectionReminderLoading = true;
+    void import('../../ui/setup/ownerCollectionReminder')
+      .then(({ OwnerCollectionReminder: Reminder }) => {
+        if (this.destroyed) return;
+        this.collectionReminder = new Reminder(this.doc, () => { void runtimeConfig.onEditRoom(true); });
+        this.collectionReminder.update(this.pendingCollectionReminder);
+      })
+      .catch((error: unknown) => {
+        this.collectionReminderLoading = false;
+        console.error('Owner collection reminder failed to load.', error);
+      });
   }
 
   private setText(element: HTMLElement | null, text: string): void {

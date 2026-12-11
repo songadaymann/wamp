@@ -19,7 +19,10 @@ import { brotliCompressSync, constants } from 'node:zlib';
 // triangle traversal) joined the same play-scene path, so the budget is 680.
 // 2026-12-10: 680.4 KB after triangle tile-fill paint joined live triangle textures
 // (and mint thumbs share that painter), so the budget is 681.
-const BUDGET_KB = Number(process.env.WAMP_BOOT_JS_BUDGET_KB ?? 681);
+// 2026-12-11: 649.5 KB after replacing tonal in music/key (F315) and deferring
+// roomMetadataRender (F326), Sword Hunter/Police AI (F325), and wallet recovery /
+// owner collection reminders (F328). Budget ratchets to 660 KB.
+const BUDGET_KB = Number(process.env.WAMP_BOOT_JS_BUDGET_KB ?? 660);
 const report = JSON.parse(readFileSync(resolve('output/build/boot-bundle.json'), 'utf8'));
 const rows = report.files.map((file) => {
   const bytes = readFileSync(resolve('dist', file));
@@ -49,8 +52,12 @@ for (const name of deferredControllers) {
 }
 // Developer tools load only when their web-address switch is on, and the bug report form on
 // its first Report click (F319). Their switches and window hooks live in src/main/debugTools.ts.
+// Wave 1A (F325/F326/F328) also keeps Swordsman/Police AI, NFT preview rendering, and
+// wallet-only recovery/collection reminders out of boot.
 const deferredTools = [/^src\/debug\//, /^src\/main\/resourceDebug\.ts$/, /^src\/bugReports\/(reporter|sender)\./,
-  /^src\/analytics\/replay\/player\.ts$/];
+  /^src\/analytics\/replay\/player\.ts$/, /^src\/mint\/roomMetadataRender\.ts$/,
+  /^src\/mint\/roomWalletRecovery(Lifecycle|Runtime)\.ts$/, /^src\/ui\/setup\/ownerCollectionReminder\.ts$/,
+  /^src\/scenes\/overworld\/liveObjects\/swordsmanController\.ts$/];
 for (const module of bootModules) {
   if (deferredTools.some(pattern => pattern.test(module))) throw new Error(`${module} has returned to the startup bundle.`);
 }

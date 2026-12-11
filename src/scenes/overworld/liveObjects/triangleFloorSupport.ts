@@ -509,3 +509,65 @@ function hasEdgeSafeSpecialTileAtWorldPoint(
 
   return false;
 }
+
+/** Arcade wall side first; triangle vertical legs fill in when Arcade reports none. */
+export function resolveHorizontalWallContactSide(
+  touchingLeft: boolean,
+  touchingRight: boolean,
+  rightVectorX: number,
+  room: RoomSnapshot | null,
+  body: ArcadeObjectBody,
+  origin: { x: number; y: number } | null,
+): -1 | 0 | 1 {
+  if (touchingLeft !== touchingRight) {
+    return touchingLeft ? (-rightVectorX as -1 | 1) : (rightVectorX as -1 | 1);
+  }
+  if (!room || !origin) {
+    return 0;
+  }
+  return getTriangleVerticalContactSide(room, body, origin);
+}
+
+/**
+ * Vertical triangle legs do not set Arcade blocked.left/right. Detect contact
+ * from either side (hyp approach or open-air face) so tip-clear jumps and
+ * wall-jumps both work.
+ */
+export function getTriangleVerticalContactSide(
+  room: RoomSnapshot,
+  body: ArcadeObjectBody,
+  origin: { x: number; y: number },
+): -1 | 0 | 1 {
+  let bestSide: -1 | 0 | 1 = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+
+  for (const placed of room.placedObjects) {
+    const geometry = normalizePlacedTriangle(placed);
+    if (!geometry || geometry.legX === 0) {
+      continue;
+    }
+
+    const wallX = origin.x + geometry.anchorX;
+    const wallTop = origin.y + Math.min(geometry.anchorY, geometry.anchorY + geometry.legY);
+    const wallBottom = origin.y + Math.max(geometry.anchorY, geometry.anchorY + geometry.legY);
+    if (wallBottom - wallTop < 8) {
+      continue;
+    }
+    if (body.bottom <= wallTop + 2 || body.top >= wallBottom - 2) {
+      continue;
+    }
+
+    const fromRightDist = Math.abs(body.left - wallX);
+    const fromLeftDist = Math.abs(body.right - wallX);
+    if (fromRightDist <= 5 && body.center.x >= wallX - 2 && fromRightDist < bestDist) {
+      bestDist = fromRightDist;
+      bestSide = -1;
+    }
+    if (fromLeftDist <= 5 && body.center.x <= wallX + 2 && fromLeftDist < bestDist) {
+      bestDist = fromLeftDist;
+      bestSide = 1;
+    }
+  }
+
+  return bestSide;
+}
