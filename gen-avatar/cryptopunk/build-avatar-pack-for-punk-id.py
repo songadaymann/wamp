@@ -328,6 +328,97 @@ def resolve_special_back_head(
     }
 
 
+def _pack_trimmed_atlas(
+    atlas_json: dict,
+    rendered_frames: dict[str, Image.Image],
+    output_image_path: Path,
+    output_json_path: Path,
+) -> None:
+    padding = 1
+    canonical_names = list(atlas_json["frames"].keys())
+    items = []
+    for order, frame_name in enumerate(canonical_names):
+        frame_meta = atlas_json["frames"][frame_name]
+        source_size = frame_meta.get("sourceSize") or frame_meta["frame"]
+        expected_size = (int(source_size["w"]), int(source_size["h"]))
+        rendered = rendered_frames.get(frame_name)
+        if rendered is None:
+            raise ValueError(f"Missing rendered frame {frame_name} for trimmed atlas pack.")
+        if rendered.size != expected_size:
+            raise ValueError(
+                f"Frame size mismatch for {frame_name}: expected {expected_size}, got {rendered.size}.",
+            )
+        bbox = rendered.getbbox()
+        if bbox is None:
+            crop_box = (0, 0, 1, 1)
+        else:
+            crop_box = bbox
+        cropped = rendered.crop(crop_box)
+        items.append({
+            "name": frame_name,
+            "order": order,
+            "image": cropped,
+            "trim": {
+                "x": crop_box[0],
+                "y": crop_box[1],
+                "w": crop_box[2] - crop_box[0],
+                "h": crop_box[3] - crop_box[1],
+            },
+            "sourceSize": {"w": expected_size[0], "h": expected_size[1]},
+            "duration": frame_meta.get("duration", 100),
+        })
+
+    sorted_items = sorted(items, key=lambda it: (-it["trim"]["h"], -it["trim"]["w"], it["order"]))
+    min_w = max(it["trim"]["w"] for it in sorted_items)
+    best_layout = None
+    for max_w in [w for w in [128, 160, 192, 224, 256, 288, 320, 384, 448, 512] if w >= min_w]:
+        cursor_x = 0
+        cursor_y = 0
+        shelf_h = 0
+        used_w = 0
+        placements = {}
+        for it in sorted_items:
+            tw = it["trim"]["w"]
+            th = it["trim"]["h"]
+            if cursor_x > 0 and cursor_x + tw > max_w:
+                cursor_x = 0
+                cursor_y += shelf_h + padding
+                shelf_h = 0
+            placements[it["name"]] = (cursor_x, cursor_y)
+            cursor_x += tw + padding
+            used_w = max(used_w, cursor_x - padding)
+            shelf_h = max(shelf_h, th)
+        used_h = cursor_y + shelf_h
+        if best_layout is None or used_w * used_h < best_layout[0] * best_layout[1]:
+            best_layout = (used_w, used_h, placements)
+
+    out_w, out_h, placements = best_layout
+    packed = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+    out_frames = {}
+    for it in items:
+        px, py = placements[it["name"]]
+        packed.paste(it["image"], (px, py), it["image"])
+        out_frames[it["name"]] = {
+            "frame": {"x": px, "y": py, "w": it["trim"]["w"], "h": it["trim"]["h"]},
+            "rotated": False,
+            "trimmed": True,
+            "spriteSourceSize": it["trim"],
+            "sourceSize": it["sourceSize"],
+            "duration": it["duration"],
+        }
+
+    out_meta = dict(atlas_json.get("meta", {}))
+    out_meta["image"] = output_image_path.name
+    out_meta["format"] = "RGBA8888"
+    out_meta["size"] = {"w": out_w, "h": out_h}
+    out_meta["scale"] = "1"
+    out_json = {"frames": out_frames, "meta": out_meta}
+
+    output_image_path.parent.mkdir(parents=True, exist_ok=True)
+    packed.save(output_image_path, optimize=True)
+    output_json_path.write_text(f"{json.dumps(out_json, indent=2)}\n", encoding="utf8")
+
+
 def paste_frames_onto_atlas(
     atlas_image_path: Path,
     atlas_json_path: Path,
@@ -336,8 +427,26 @@ def paste_frames_onto_atlas(
     output_image_path: Path,
     output_json_path: Path,
 ) -> None:
-    atlas_image = Image.open(atlas_image_path).convert("RGBA")
     atlas_json = load_json(atlas_json_path)
+    is_trimmed_template = any(
+        bool(meta.get("trimmed")) for meta in atlas_json.get("frames", {}).values()
+    )
+
+    if is_trimmed_template:
+        rendered_frames: dict[str, Image.Image] = {}
+        for state_key, target_frame_names in frame_name_map.items():
+            state_dir = rendered_root / state_key
+            rendered_frame_paths = sorted(state_dir.glob("*.png"))
+            if len(rendered_frame_paths) != len(target_frame_names):
+                raise ValueError(
+                    f"Rendered frame count mismatch for {state_key}: expected {len(target_frame_names)}, got {len(rendered_frame_paths)}.",
+                )
+            for frame_name, rendered_frame_path in zip(target_frame_names, rendered_frame_paths):
+                rendered_frames[frame_name] = Image.open(rendered_frame_path).convert("RGBA")
+        _pack_trimmed_atlas(atlas_json, rendered_frames, output_image_path, output_json_path)
+        return
+
+    atlas_image = Image.open(atlas_image_path).convert("RGBA")
 
     for state_key, target_frame_names in frame_name_map.items():
         state_dir = rendered_root / state_key

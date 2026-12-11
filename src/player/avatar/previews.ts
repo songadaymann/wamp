@@ -11,12 +11,33 @@ interface AtlasFrameRect {
   h: number;
 }
 
+interface AtlasFrameSize {
+  w: number;
+  h: number;
+}
+
 interface AtlasFrameEntry {
   frame: AtlasFrameRect;
+  trimmed?: boolean;
+  spriteSourceSize?: AtlasFrameRect;
+  sourceSize?: AtlasFrameSize;
 }
 
 interface TextureAtlasJson {
   frames: Record<string, AtlasFrameEntry>;
+}
+
+export function resolveAvatarPreviewDrawGeometry(entry: AtlasFrameEntry): {
+  canvasWidth: number;
+  canvasHeight: number;
+  destX: number;
+  destY: number;
+} {
+  const canvasWidth = entry.sourceSize?.w ?? entry.frame.w;
+  const canvasHeight = entry.sourceSize?.h ?? entry.frame.h;
+  const destX = entry.spriteSourceSize?.x ?? 0;
+  const destY = entry.spriteSourceSize?.y ?? 0;
+  return { canvasWidth, canvasHeight, destX, destY };
 }
 
 const avatarPreviewCache = new Map<PlayerAvatarId, Promise<string | null>>();
@@ -70,15 +91,17 @@ async function loadPlayerAvatarPreviewDataUrl(avatarId: PlayerAvatarId): Promise
 
   try {
     const atlas = await fetchAtlas(atlasAsset.atlasPath);
-    const frame = atlas.frames[pack.idleFrame]?.frame;
-    if (!frame) {
+    const frameEntry = atlas.frames[pack.idleFrame];
+    const frame = frameEntry?.frame;
+    if (!frameEntry || !frame) {
       return null;
     }
 
     const image = await loadImage(atlasAsset.texturePath);
+    const { canvasWidth, canvasHeight, destX, destY } = resolveAvatarPreviewDrawGeometry(frameEntry);
     const canvas = document.createElement('canvas');
-    canvas.width = frame.w;
-    canvas.height = frame.h;
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
     const context = canvas.getContext('2d');
     if (!context) {
       return null;
@@ -92,8 +115,8 @@ async function loadPlayerAvatarPreviewDataUrl(avatarId: PlayerAvatarId): Promise
       frame.y,
       frame.w,
       frame.h,
-      0,
-      0,
+      destX,
+      destY,
       frame.w,
       frame.h,
     );
