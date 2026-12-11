@@ -135,7 +135,7 @@ const POLICE_AI_ATTACK_MS = 650;
 const POLICE_AI_COOLDOWN_MS = 680;
 const SWORDSMAN_AI_EDGE_GUARD_PROBE_LEAD_PX = 4;
 
-interface LiveObjectSwordsmanControllerOptions<TEdgeWall> {
+export interface LiveObjectSwordsmanControllerOptions<TEdgeWall> {
   scene: Phaser.Scene;
   getRoomOrigin: (coordinates: RoomCoordinates) => { x: number; y: number };
   getPlayerBody: () => Phaser.Physics.Arcade.Body | null;

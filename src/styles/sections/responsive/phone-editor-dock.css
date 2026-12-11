@@ -564,7 +564,36 @@
     color: #111;
   }
 
+  body[data-device-class='phone'][data-app-mode='editor'] #triangle-panel .triangle-color-head {
+    grid-template-columns: 1fr;
+    row-gap: 10px;
+  }
+
+  body[data-device-class='phone'][data-app-mode='editor'] #triangle-panel .triangle-color-stack {
+    grid-template-columns: max-content 44px minmax(0, 1fr);
+  }
+
+  body[data-device-class='phone'][data-app-mode='editor'] #triangle-panel .triangle-color-row .goal-input {
+    width: 100%;
+  }
+
+  body[data-device-class='phone'][data-app-mode='editor'] #triangle-panel .color-swatch {
+    width: 44px;
+    height: 44px;
+  }
+
+  body[data-device-class='phone'][data-app-mode='editor'] #triangle-panel .triangle-orient-picker {
+    width: auto;
+    height: auto;
+    grid-template-columns: repeat(4, 44px);
+    grid-template-rows: 44px;
+    gap: 8px;
+    justify-self: start;
+  }
+
   body[data-device-class='phone'][data-app-mode='editor'] #editor-inspector button,
+  body[data-device-class='phone'][data-app-mode='editor'] #triangle-panel button,
+  body[data-device-class='phone'][data-app-mode='editor'] #color-popover button,
   body[data-device-class='phone'][data-app-mode='editor'] #editor-inspector select,
   body[data-device-class='phone'][data-app-mode='editor'] #editor-inspector input:not([type='checkbox']),
   body[data-device-class='phone'][data-app-mode='editor'] #editor-inspector .npc-checkbox-row {

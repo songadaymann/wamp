@@ -6,7 +6,7 @@ import {
 } from '../../../config';
 import {
   isFloorTriangle,
-  normalizePlacedTriangle,
+  readPlacedTriangleBounds,
   triangleFloorHighTip,
   triangleFloorSurfaceYAt,
   triangleSupportsFeetAt,
@@ -16,6 +16,7 @@ import type { RoomSnapshot } from '../../../persistence/roomModel';
 import { terrainTileCollidesAtLocalPixel } from '../terrainCollision';
 import { isDynamicArcadeBody, type ArcadeObjectBody } from './bodies';
 import type { LoadedRoomObject } from './model';
+import { getTriangleVerticalContactSide } from './triangleFloorSupport';
 
 type RoomOrigin = { x: number; y: number };
 
@@ -31,7 +32,7 @@ export function hasSwordsmanTriangleCrestContinuation(
   let nearTip: { x: number; y: number } | null = null;
 
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry || !isFloorTriangle(geometry.legY) || geometry.legX === 0) {
       continue;
     }
@@ -60,7 +61,7 @@ export function hasSwordsmanTriangleCrestContinuation(
 
   const probeX = nearTip.x + directionX * 6;
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry || !isFloorTriangle(geometry.legY) || geometry.legX === 0) {
       continue;
     }
@@ -190,7 +191,7 @@ export function hasTriangleFloorSupport(
   const feetY = body.bottom;
   for (const feetX of [body.center.x, body.left + 1, body.right - 1]) {
     for (const placed of room.placedObjects) {
-      const geometry = normalizePlacedTriangle(placed);
+      const geometry = readPlacedTriangleBounds(placed);
       if (!geometry) {
         continue;
       }
@@ -232,7 +233,7 @@ function hasTriangleFloorNearWorldPoint(
   origin: RoomOrigin,
 ): boolean {
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry) {
       continue;
     }
@@ -275,70 +276,6 @@ export function getSwordsmanWallContactSide(
   return getTriangleVerticalContactSide(room, body, origin);
 }
 
-/**
- * Vertical triangle legs do not set Arcade blocked.left/right. Detect contact
- * from either side (hyp approach or open-air face) so tip-clear jumps and
- * wall-jumps both work.
- */
-/** Arcade wall side first; triangle vertical legs fill in when Arcade reports none. */
-export function resolveHorizontalWallContactSide(
-  touchingLeft: boolean,
-  touchingRight: boolean,
-  rightVectorX: number,
-  room: RoomSnapshot | null,
-  body: ArcadeObjectBody,
-  origin: RoomOrigin | null,
-): -1 | 0 | 1 {
-  if (touchingLeft !== touchingRight) {
-    return touchingLeft ? (-rightVectorX as -1 | 1) : (rightVectorX as -1 | 1);
-  }
-  if (!room || !origin) {
-    return 0;
-  }
-  return getTriangleVerticalContactSide(room, body, origin);
-}
-
-function getTriangleVerticalContactSide(
-  room: RoomSnapshot,
-  body: ArcadeObjectBody,
-  origin: RoomOrigin,
-): -1 | 0 | 1 {
-  let bestSide: -1 | 0 | 1 = 0;
-  let bestDist = Number.POSITIVE_INFINITY;
-
-  for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
-    if (!geometry || geometry.legX === 0) {
-      continue;
-    }
-
-    const wallX = origin.x + geometry.anchorX;
-    const wallTop = origin.y + Math.min(geometry.anchorY, geometry.anchorY + geometry.legY);
-    const wallBottom = origin.y + Math.max(geometry.anchorY, geometry.anchorY + geometry.legY);
-    if (wallBottom - wallTop < 8) {
-      continue;
-    }
-    if (body.bottom <= wallTop + 2 || body.top >= wallBottom - 2) {
-      continue;
-    }
-
-    const fromRightDist = Math.abs(body.left - wallX);
-    const fromLeftDist = Math.abs(body.right - wallX);
-    // Body on the right of the face → left side touching → contactSide -1.
-    if (fromRightDist <= 5 && body.center.x >= wallX - 2 && fromRightDist < bestDist) {
-      bestDist = fromRightDist;
-      bestSide = -1;
-    }
-    // Body on the left of the face → right side touching → contactSide 1.
-    if (fromLeftDist <= 5 && body.center.x <= wallX + 2 && fromLeftDist < bestDist) {
-      bestDist = fromLeftDist;
-      bestSide = 1;
-    }
-  }
-
-  return bestSide;
-}
-
 function hasTriangleFloorSupportAtWorldPoint(
   room: RoomSnapshot,
   worldX: number,
@@ -346,7 +283,7 @@ function hasTriangleFloorSupportAtWorldPoint(
   origin: RoomOrigin,
 ): boolean {
   for (const placed of room.placedObjects) {
-    const geometry = normalizePlacedTriangle(placed);
+    const geometry = readPlacedTriangleBounds(placed);
     if (!geometry) {
       continue;
     }

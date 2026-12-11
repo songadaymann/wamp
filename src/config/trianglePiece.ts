@@ -1,8 +1,10 @@
-import { TILE_SIZE } from './room';
+import { ROOM_PX_HEIGHT, ROOM_PX_WIDTH, TILE_SIZE } from './room';
 import { normalizeTriangleTilePaint, triangleTileTextureToken, type TriangleTilePaint } from './triangleTileFill';
 
 export const TRIANGLE_PIECE_OBJECT_ID = 'triangle_piece';
 const TRIANGLE_MIN_LEG = TILE_SIZE;
+const TRIANGLE_MAX_LEG_X = ROOM_PX_WIDTH;
+const TRIANGLE_MAX_LEG_Y = ROOM_PX_HEIGHT;
 const TRIANGLE_DEFAULT_LEG_X = 32;
 const TRIANGLE_DEFAULT_LEG_Y = -32;
 export const DEFAULT_TRIANGLE_FILL = '#8A8F98';
@@ -68,10 +70,11 @@ export function hexToRgb(value: string): { r: number; g: number; b: number } {
   };
 }
 
-export function snapTriangleLeg(value: number): number {
+export function snapTriangleLeg(value: number, maxAbs = TRIANGLE_MAX_LEG_X): number {
   const sign = value < 0 ? -1 : 1;
   const snapped = Math.max(TRIANGLE_MIN_LEG, Math.round(Math.abs(value) / TILE_SIZE) * TILE_SIZE);
-  return sign * snapped;
+  const clamped = Number.isFinite(maxAbs) ? Math.min(maxAbs, snapped) : snapped;
+  return sign * clamped;
 }
 
 function snapTriangleCoord(value: number): number {
@@ -531,10 +534,19 @@ export function hitTriangleHandle(
   const corners = points.filter((point) => point.id === 'anchor' || point.id.endsWith('Corner'));
   const sides = points.filter((point) => !corners.includes(point));
   const half = radius;
+  let bestId: TriangleHandle | null = null;
+  let bestDistSq = Number.POSITIVE_INFINITY;
   for (const point of [...corners, ...sides]) {
-    if (Math.abs(point.x - x) <= half && Math.abs(point.y - y) <= half) return point.id;
+    const dx = point.x - x;
+    const dy = point.y - y;
+    if (Math.abs(dx) > half || Math.abs(dy) > half) continue;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestId = point.id;
+    }
   }
-  return null;
+  return bestId;
 }
 
 export interface TriangleRoomBounds {
@@ -782,6 +794,30 @@ export function triangleHandleMotion(id: TriangleHandle): TriangleHandleMotion {
   return 'horizontal';
 }
 
+export interface PlacedTriangleBounds {
+  anchorX: number;
+  anchorY: number;
+  legX: number;
+  legY: number;
+}
+
+/** Fast geometry-only triangle reader for 60 Hz physics/AI loops (skips color/tile paint parsing). */
+export function readPlacedTriangleBounds(placed: {
+  id: string;
+  x: number;
+  y: number;
+  triangleLegX?: number | null;
+  triangleLegY?: number | null;
+}): PlacedTriangleBounds | null {
+  if (!isTrianglePieceObjectId(placed.id)) return null;
+  return {
+    anchorX: placed.x,
+    anchorY: placed.y,
+    legX: snapTriangleLeg(placed.triangleLegX ?? TRIANGLE_DEFAULT_LEG_X, TRIANGLE_MAX_LEG_X),
+    legY: snapTriangleLeg(placed.triangleLegY ?? TRIANGLE_DEFAULT_LEG_Y, TRIANGLE_MAX_LEG_Y),
+  };
+}
+
 export function normalizePlacedTriangle(placed: {
   id: string;
   instanceId?: string | null;
@@ -804,8 +840,8 @@ export function normalizePlacedTriangle(placed: {
   return {
     anchorX: placed.x,
     anchorY: placed.y,
-    legX: snapTriangleLeg(placed.triangleLegX ?? TRIANGLE_DEFAULT_LEG_X),
-    legY: snapTriangleLeg(placed.triangleLegY ?? TRIANGLE_DEFAULT_LEG_Y),
+    legX: snapTriangleLeg(placed.triangleLegX ?? TRIANGLE_DEFAULT_LEG_X, TRIANGLE_MAX_LEG_X),
+    legY: snapTriangleLeg(placed.triangleLegY ?? TRIANGLE_DEFAULT_LEG_Y, TRIANGLE_MAX_LEG_Y),
     fill: parseHexColor(placed.triangleFill, DEFAULT_TRIANGLE_FILL),
     stroke: parseHexColor(placed.triangleStroke, DEFAULT_TRIANGLE_STROKE),
     strokeOn: placed.triangleStrokeOn !== false,

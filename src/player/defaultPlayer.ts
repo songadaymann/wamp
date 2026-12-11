@@ -16,7 +16,6 @@ const PLAYER_FX_FRAME_PREFIX = 'Effects ';
 export const DEFAULT_PLAYER_ATLAS_KEYS = {
   base: 'player-default-base-atlas',
   combat: 'player-default-combat-atlas',
-  weapons: 'player-default-weapons-atlas',
   fx: 'player-default-fx-atlas',
 } as const;
 
@@ -30,11 +29,6 @@ export const DEFAULT_PLAYER_ATLAS_ASSETS: PlayerAtlasAssetEntry[] = [
     key: DEFAULT_PLAYER_ATLAS_KEYS.combat,
     texturePath: `${PLAYER_ASSET_ROOT}/PlayerCombatActionsSheet.png`,
     atlasPath: `${PLAYER_ASSET_ROOT}/PlayerCombatActionsSheet.json`,
-  },
-  {
-    key: DEFAULT_PLAYER_ATLAS_KEYS.weapons,
-    texturePath: `${PLAYER_ASSET_ROOT}/WeaponsSheet.png`,
-    atlasPath: `${PLAYER_ASSET_ROOT}/WeaponsSheet.json`,
   },
   {
     key: DEFAULT_PLAYER_ATLAS_KEYS.fx,

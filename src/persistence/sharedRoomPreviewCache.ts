@@ -1,4 +1,3 @@
-import { renderRoomSnapshotToPngDataUrl } from '../mint/roomMetadataRender';
 import { cloneRoomSnapshot, type RoomSnapshot } from './roomModel';
 import {
   getSharedRoomSnapshot,
@@ -33,6 +32,7 @@ export function loadSharedRenderedRoomPreview(
       return null;
     }
     setSharedRoomSnapshot(key, cloneRoomSnapshot(snapshot));
+    const { renderRoomSnapshotToPngDataUrl } = await import('../mint/roomMetadataRender');
     const dataUrl = await renderRoomSnapshotToPngDataUrl(snapshot, { tilePixelSize: 4 });
     setCapped(renderedByKey, key, dataUrl);
     return dataUrl;

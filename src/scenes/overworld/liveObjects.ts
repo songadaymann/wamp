@@ -26,13 +26,9 @@ import { LiveUtilitySession, presentUtilityObject } from './liveObjects/liveUtil
 import { placedObjectRuntimeDepth, syncGravityPresentation } from './liveObjects/objectPresentation';
 import type { RoomCoordinates, RoomSnapshot } from '../../persistence/roomModel';
 import { ensureCustomSpriteTexture } from '../../customSprites/registry';
-import {
-  SWORDSMAN_AI_OBJECT_ID,
-} from '../../enemies/swordsmanAi';
+import { SWORDSMAN_AI_OBJECT_ID } from '../../enemies/swordsmanAi';
 import { GHOST_OBJECT_ID } from '../../enemies/ghost';
-import {
-  isPoliceEnemyObjectId,
-} from '../../enemies/policeEnemy';
+import { isPoliceEnemyObjectId } from '../../enemies/policeEnemy';
 import type { SwordsmanTraversalPlannerMode } from '../../enemies/swordsmanRobustPlanner';
 import type { LoadedFullRoom } from './worldStreaming';
 import {
@@ -60,7 +56,7 @@ import { LiveObjectTriggerController } from './liveObjects/triggerController';
 import { LiveObjectHazardController } from './liveObjects/hazardController';
 import { LiveObjectJumpFeatherController } from './liveObjects/jumpFeather';
 import { LiveObjectEnemyLifecycleController } from './liveObjects/enemyLifecycle';
-import { LiveObjectSwordsmanController } from './liveObjects/swordsmanController';
+import { LazySwordsmanController } from './liveObjects/swordsmanControllerLoader';
 import { LazySwordsmanEdgeWarmup, type SwordsmanEdgeWarmupOptions } from './liveObjects/swordsmanEdgeWarmupLoader';
 import {
   getLiveObjectBehavior,
@@ -261,7 +257,7 @@ export class OverworldLiveObjectController<TEdgeWall = unknown> {
   private readonly triggerController: LiveObjectTriggerController<TEdgeWall>;
   private readonly hazardController: LiveObjectHazardController<TEdgeWall>;
   private readonly jumpFeatherController: LiveObjectJumpFeatherController;
-  private readonly swordsmanController: LiveObjectSwordsmanController<TEdgeWall>;
+  private readonly swordsmanController: LazySwordsmanController<TEdgeWall>;
   private readonly npcController: LiveObjectNpcController<TEdgeWall>;
   private readonly enemyLifecycleController: LiveObjectEnemyLifecycleController<TEdgeWall>;
   private readonly lifecycleController: LiveObjectLifecycleController<TEdgeWall>;
@@ -379,7 +375,7 @@ export class OverworldLiveObjectController<TEdgeWall = unknown> {
       bouncePadVelocity: this.options.settings.bouncePadVelocity,
       bouncePadCooldownMs: this.options.settings.bouncePadCooldownMs,
     });
-    this.swordsmanController = new LiveObjectSwordsmanController({
+    this.swordsmanController = new LazySwordsmanController({
       scene: this.options.scene,
       getRoomOrigin: this.options.getRoomOrigin,
       getPlayerBody: this.options.getPlayerBody,
@@ -702,6 +698,7 @@ export class OverworldLiveObjectController<TEdgeWall = unknown> {
       countsTowardGoals,
     } = options;
     ensureCustomSpriteTexture(this.options.scene, config);
+    this.swordsmanController.ensureLoadedForObjectId(config.id);
     const displayOffset = getObjectDisplayOffset(config);
     const sprite = createSceneObjectSprite(
       this.options.scene,

@@ -72,7 +72,11 @@ export class PendingRoomWalletStore {
     const entries = this.list(), index = entries.findIndex(p => p.id === pending.id);
     if (index < 0 && entries.length >= MAX_OPERATIONS) throw new Error('Check your pending room approvals before starting another.');
     if (index >= 0) entries[index] = copy(pending); else entries.push(copy(pending));
-    return { durable: this.write(entries) };
+    const durable = this.write(entries);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+      window.dispatchEvent(new Event('wamp:pending-room-wallet-updated'));
+    }
+    return { durable };
   }
 
   remove(id: string, expectedHash: string | null): void {

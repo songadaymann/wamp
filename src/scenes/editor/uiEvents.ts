@@ -10,6 +10,7 @@ export const EDITOR_CONTROL_STATE_KEYS: readonly EditorStateKey[] = Object.freez
 export const EDITOR_SPAWN_PLACED_EVENT = 'editor-spawn-placed';
 export const EDITOR_SHELL_ESCAPE_REQUESTED_EVENT = 'editor-shell-escape-requested';
 export const EDITOR_AUTO_COLLAPSE_EVENT = 'mobile-editor-auto-collapse';
+export const EDITOR_AUTO_EXPAND_EVENT = 'mobile-editor-auto-expand';
 
 export interface EditorToolChosenDetail {
   tool: string;
@@ -24,6 +25,7 @@ declare global {
     'editor-spawn-placed': Event;
     'editor-shell-escape-requested': CustomEvent<EditorShellEscapeRequestedDetail>;
     'mobile-editor-auto-collapse': Event;
+    'mobile-editor-auto-expand': Event;
   }
 }
 

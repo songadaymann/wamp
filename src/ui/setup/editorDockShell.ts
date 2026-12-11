@@ -319,18 +319,22 @@ export class EditorDockShellController {
       this.lastPopoverTrigger = trigger ?? this.lastPopoverTrigger;
     }
 
-    if (
-      (action.type === 'toggle-dock' && action.dock !== 'markers')
+    const explicitPanelSwitch = (action.type === 'toggle-dock' && action.dock !== 'markers')
       || action.type === 'toggle-room'
-      || action.type === 'open-goal'
-      || action.type === 'follow-tool'
-    ) this.phoneDock.expand();
+      || action.type === 'open-goal';
+    const releasePinnedTriangle = explicitPanelSwitch
+      && this.doc.body.dataset.editorTrianglePinned === 'true';
+    if (releasePinnedTriangle) {
+      delete this.doc.body.dataset.editorTrianglePinned;
+    }
+
+    if (explicitPanelSwitch || action.type === 'follow-tool') this.phoneDock.expand();
     this.syncDom();
     if (leaveTriangleTool) {
       applyEditorToolSelection('pencil');
       refreshEditorUi(this.doc.defaultView);
     }
-    if (editorShellReleasesTriangleSelection(previous, this.state)) {
+    if (releasePinnedTriangle || editorShellReleasesTriangleSelection(previous, this.state)) {
       requestTriangleDeselect();
     }
     if (drawerChanged) {
@@ -518,6 +522,7 @@ export class EditorDockShellController {
         'data-editor-sprite-ui-locked',
         'data-editor-phone-inspector',
         'data-editor-phone-linking',
+        'data-editor-triangle-pinned',
       ],
     });
 
@@ -626,6 +631,8 @@ export class EditorDockShellController {
     delete this.doc.body.dataset.editorRoomSection;
     delete this.doc.body.dataset.editorSpawnPlacement;
     delete this.doc.body.dataset.editorTriangleOptions;
+    delete this.doc.body.dataset.editorTrianglePinned;
+    delete this.doc.body.dataset.editorTriangleTileFill;
     this.queueLayoutResize();
   }
 
@@ -650,6 +657,16 @@ export class EditorDockShellController {
   private syncDom(): void {
     if (!this.active) return;
     const courseMode = this.doc.body.dataset.editorCourseMode === 'true';
+    const trianglePinned = this.doc.body.dataset.editorTrianglePinned === 'true';
+    if (trianglePinned && (this.state.openPanel === 'room' || this.state.openPanel === 'goal')) {
+      this.state = {
+        ...this.state,
+        openPanel: 'terrain',
+        activeDock: 'terrain',
+        markersOpen: false,
+        shareOpen: false,
+      };
+    }
     this.doc.body.dataset.editorDrawerOpen = 'true';
     this.doc.body.dataset.editorShellPanel = this.state.openPanel;
     this.doc.body.dataset.editorRoomSection = this.state.roomSection;
@@ -660,8 +677,10 @@ export class EditorDockShellController {
     const drawerHeader = this.doc.getElementById('editor-drawer-header');
     drawerHeader?.setAttribute('aria-hidden', 'false');
     const drawerTitle = this.doc.getElementById('editor-drawer-title');
-    if (drawerTitle) drawerTitle.textContent = editorDockDrawerTitle(this.state);
-    if (this.state.triangleSidebar) this.doc.body.dataset.editorTriangleOptions = 'true';
+    if (drawerTitle) {
+      drawerTitle.textContent = trianglePinned ? 'Triangle' : editorDockDrawerTitle(this.state);
+    }
+    if (this.state.triangleSidebar || trianglePinned) this.doc.body.dataset.editorTriangleOptions = 'true';
     else {
       delete this.doc.body.dataset.editorTriangleOptions;
       delete this.doc.body.dataset.editorTriangleTileFill;

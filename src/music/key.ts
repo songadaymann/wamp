@@ -1,6 +1,3 @@
-import { majorKey, minorKey } from '@tonaljs/key';
-import { Note } from 'tonal';
-
 export const ROOM_MUSIC_KEY_TONICS = [
   'C',
   'C#',
@@ -28,14 +25,38 @@ const TONIC_TO_SEMITONE = new Map<RoomMusicKeyTonic, number>(
   ROOM_MUSIC_KEY_TONICS.map((tonic, index) => [tonic, index]),
 );
 
+const LETTER_BASE_SEMITONE: Record<string, number> = {
+  C: 0,
+  D: 2,
+  E: 4,
+  F: 5,
+  G: 7,
+  A: 9,
+  B: 11,
+};
+
+const MAJOR_SCALE_INTERVALS = [0, 2, 4, 5, 7, 9, 11] as const;
+const NATURAL_MINOR_SCALE_INTERVALS = [0, 2, 3, 5, 7, 8, 10] as const;
+const PITCH_CLASS_PATTERN = /^([A-Ga-g])([#b]{0,2})(?:-?\d+)?$/;
+
 function normalizeEnharmonicPitchClass(value: string): RoomMusicKeyTonic | null {
-  const pitchClass = Note.pitchClass(value);
-  if (!pitchClass) {
+  const match = PITCH_CLASS_PATTERN.exec(value.trim());
+  if (!match) {
     return null;
   }
 
-  const normalized = Note.enharmonic(pitchClass) || pitchClass;
-  return ROOM_MUSIC_KEY_TONICS.find((candidate) => candidate === normalized) ?? null;
+  const base = LETTER_BASE_SEMITONE[match[1].toUpperCase()];
+  if (base === undefined) {
+    return null;
+  }
+
+  let accidentalOffset = 0;
+  for (const ch of match[2]) {
+    accidentalOffset += ch === '#' ? 1 : -1;
+  }
+
+  const semitone = (((base + accidentalOffset) % 12) + 12) % 12;
+  return ROOM_MUSIC_KEY_TONICS[semitone] ?? null;
 }
 
 export function normalizeRoomMusicKeyTonic(value: unknown): RoomMusicKeyTonic {
@@ -70,17 +91,16 @@ export function getRelativeRoomMusicKey(
     return { tonic, mode };
   }
 
+  const semitone = getRoomMusicKeySemitone(tonic);
   if (mode === 'major') {
-    const relativeMinor = majorKey(tonic).minorRelative;
     return {
-      tonic: normalizeEnharmonicPitchClass(relativeMinor) ?? tonic,
+      tonic: ROOM_MUSIC_KEY_TONICS[(semitone + 9) % 12] ?? tonic,
       mode: 'minor',
     };
   }
 
-  const relativeMajor = minorKey(tonic).relativeMajor;
   return {
-    tonic: normalizeEnharmonicPitchClass(relativeMajor) ?? tonic,
+    tonic: ROOM_MUSIC_KEY_TONICS[(semitone + 3) % 12] ?? tonic,
     mode: 'major',
   };
 }
@@ -89,15 +109,9 @@ function getCandidateScaleSemitones(
   tonic: RoomMusicKeyTonic,
   mode: RoomMusicKeyMode,
 ): Set<number> {
-  const scaleNotes = mode === 'major'
-    ? majorKey(tonic).scale
-    : minorKey(tonic).natural.scale;
-  return new Set(
-    scaleNotes
-      .map((note) => normalizeEnharmonicPitchClass(note))
-      .filter((candidate): candidate is RoomMusicKeyTonic => candidate !== null)
-      .map((note) => getRoomMusicKeySemitone(note)),
-  );
+  const tonicSemitone = getRoomMusicKeySemitone(tonic);
+  const intervals = mode === 'major' ? MAJOR_SCALE_INTERVALS : NATURAL_MINOR_SCALE_INTERVALS;
+  return new Set(intervals.map((interval) => (tonicSemitone + interval) % 12));
 }
 
 export function detectRoomMusicKeyFromMidiSequence(

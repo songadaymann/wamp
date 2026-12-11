@@ -161,12 +161,10 @@
     "@jsquash/webp": "^1.5.0",
     "@reown/appkit": "^1.8.22",
     "@reown/appkit-adapter-wagmi": "^1.8.22",
-    "@tonaljs/key": "^4.11.2",
     "jpeg-js": "^0.4.4",
     "partysocket": "^1.1.16",
     "phaser": "^3.87.0",
     "resend": "^6.9.3",
-    "tonal": "^6.4.3",
     "viem": "^2.55.2",
     "wagmi": "^3.7.3"
   },

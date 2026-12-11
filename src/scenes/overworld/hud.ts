@@ -1,4 +1,4 @@
-import { OwnerCollectionReminder, type OwnerCollectionContext } from '../../ui/setup/ownerCollectionReminder';
+import type { OwnerCollectionContext, OwnerCollectionReminder } from '../../ui/setup/ownerCollectionReminder';
 import type { RoomCoordinates } from '../../persistence/roomModel';
 import {
   MULTIPLAYER_MODE_LIST,
@@ -215,7 +215,9 @@ export interface OverworldOnlineRosterViewEntry {
 }
 
 export class OverworldHudBridge {
-  private readonly collectionReminder: OwnerCollectionReminder;
+  private collectionReminder: OwnerCollectionReminder | null = null;
+  private collectionReminderLoading = false;
+  private pendingCollectionReminder: OwnerCollectionContext | null = null;
   private readonly hudRoot: HTMLElement | null;
   private readonly selectedTitleEl: HTMLElement | null;
   private readonly selectedSubtitleEl: HTMLElement | null;
@@ -285,6 +287,14 @@ export class OverworldHudBridge {
   private readonly mobileGoalFooterGoalEl: HTMLElement | null;
   private readonly mobileGoalFooterProgressEl: HTMLElement | null;
   private readonly mobileGoalFooterTimerEl: HTMLElement | null;
+  private readonly selectedActionReasonEl: HTMLElement | null;
+  private readonly mobileStopButtonEl: HTMLElement | null;
+  private readonly authToplineEl: HTMLElement | null;
+  private readonly authToplineResizeObserver: ResizeObserver | null = null;
+  private goalPanelDockDirty = true;
+  private lastGoalPanelVisible = false;
+  private lastGoalPanelAnchorSpan = '';
+  private lastGoalPanelAvailableWidth = '';
   private destroyed = false;
   private playersOnlinePinned = false;
   private playersOnlineMultiplayerStage: 'roster' | 'modes' | 'invite' = 'roster';
@@ -467,7 +477,6 @@ export class OverworldHudBridge {
   };
 
   constructor(private readonly doc: Document = document) {
-    this.collectionReminder = new OwnerCollectionReminder(doc, () => { void runtimeConfig.onEditRoom(true); });
     this.hudRoot = this.doc.getElementById('world-hud');
     this.selectedTitleEl = this.doc.getElementById('world-selected-title');
     this.selectedSubtitleEl = this.doc.getElementById('world-selected-subtitle');
@@ -537,6 +546,17 @@ export class OverworldHudBridge {
     this.mobileGoalFooterGoalEl = this.doc.getElementById('mobile-goal-footer-goal');
     this.mobileGoalFooterProgressEl = this.doc.getElementById('mobile-goal-footer-progress');
     this.mobileGoalFooterTimerEl = this.doc.getElementById('mobile-goal-footer-timer');
+    this.selectedActionReasonEl = this.doc.getElementById('world-selected-action-reason');
+    this.mobileStopButtonEl = this.doc.getElementById('btn-mobile-world-stop');
+    const topline = this.doc.querySelector('.auth-panel-topline');
+    this.authToplineEl = topline instanceof HTMLElement ? topline : null;
+    const ResizeObserverCtor = this.doc.defaultView?.ResizeObserver;
+    if (this.authToplineEl && typeof ResizeObserverCtor === 'function') {
+      this.authToplineResizeObserver = new ResizeObserverCtor(this.handleGoalDockLayoutDirty);
+      this.authToplineResizeObserver.observe(this.authToplineEl);
+    }
+    this.doc.defaultView?.addEventListener('resize', this.handleGoalDockLayoutDirty);
+    this.doc.defaultView?.addEventListener('wallet-gate', this.handleWalletGateChange);
 
     this.playersOnlineWrapEl?.addEventListener('pointerenter', this.handlePlayersOnlinePointerEnter);
     this.playersOnlineWrapEl?.addEventListener('pointerleave', this.handlePlayersOnlinePointerLeave);
@@ -569,6 +589,15 @@ export class OverworldHudBridge {
     this.doc.addEventListener('keydown', this.handleDocumentKeyDown, true);
   }
 
+  private readonly handleGoalDockLayoutDirty = (): void => {
+    this.goalPanelDockDirty = true;
+  };
+
+  private readonly handleWalletGateChange = (): void => {
+    if (this.destroyed) return;
+    this.updateCollectionReminder(this.pendingCollectionReminder);
+  };
+
   render(viewModel: OverworldHudViewModel): void {
     if (this.destroyed) {
       return;
@@ -584,7 +613,7 @@ export class OverworldHudBridge {
     this.setText(this.selectedTitleEl, viewModel.selectedTitleText);
     this.setText(this.selectedSubtitleEl, viewModel.selectedSubtitleText);
     this.setTitleSize(this.selectedTitleEl, viewModel.selectedTitleSize);
-    this.collectionReminder.update(viewModel.collectionReminder ?? null);
+    this.updateCollectionReminder(viewModel.collectionReminder ?? null);
     this.setTitleTone(viewModel.selectedTitleTone);
     this.renderSelectedCreator(
       viewModel.selectedCreatorCardVisible,
@@ -606,7 +635,7 @@ export class OverworldHudBridge {
     this.setMetaTone(viewModel.selectedMetaTone);
     this.setText(this.statusEl, viewModel.statusText);
     this.setText(this.selectedGoalEl, viewModel.selectedGoalText);
-    this.setText(this.doc.getElementById('world-selected-action-reason'), viewModel.selectedActionReasonText);
+    this.setText(this.selectedActionReasonEl, viewModel.selectedActionReasonText);
     this.leaderboardButton?.classList.toggle('hidden', viewModel.leaderboardButtonHidden);
     this.setText(this.leaderboardEl, viewModel.leaderboardText);
     this.setButton(
@@ -624,15 +653,16 @@ export class OverworldHudBridge {
     this.setSaveStatusTone(viewModel.saveStatusTone);
     this.setText(this.bottomBarZoomEl, viewModel.bottomBarZoomText);
     this.setButton(this.playButton, viewModel.playButtonText, viewModel.playButtonDisabled);
-    this.setText(this.doc.getElementById('btn-mobile-world-stop'), viewModel.playButtonText === 'Back to Editor' ? 'Back to Editor' : 'Stop');
+    this.setText(this.mobileStopButtonEl, viewModel.playButtonText === 'Back to Editor' ? 'Back to Editor' : 'Stop');
     this.playButton?.classList.toggle('hidden', viewModel.playButtonHidden);
     this.setActive(this.playButton, viewModel.playButtonActive);
     const returnToEditor = viewModel.playButtonText === 'Back to Editor';
     const playVariant = returnToEditor ? 'neutral' : viewModel.playButtonActive ? 'danger' : 'play';
     if (this.playButton && this.playButton.dataset.buttonVariant !== playVariant) this.playButton.dataset.buttonVariant = playVariant;
-    const mobileStop = this.doc.getElementById('btn-mobile-world-stop');
     const stopVariant = returnToEditor ? 'neutral' : 'danger';
-    if (mobileStop && mobileStop.dataset.buttonVariant !== stopVariant) mobileStop.dataset.buttonVariant = stopVariant;
+    if (this.mobileStopButtonEl && this.mobileStopButtonEl.dataset.buttonVariant !== stopVariant) {
+      this.mobileStopButtonEl.dataset.buttonVariant = stopVariant;
+    }
     this.setButton(this.shareButton, 'Share', viewModel.shareButtonDisabled);
     this.setActive(this.shareButton, viewModel.playButtonActive);
     this.shareButton?.classList.toggle('hidden', viewModel.shareButtonHidden);
@@ -669,10 +699,10 @@ export class OverworldHudBridge {
     );
     this.setActive(this.commentButton, viewModel.commentButtonActive);
     this.commentButton?.classList.toggle('hidden', viewModel.commentButtonHidden);
-    this.commentButton?.setAttribute(
-      'aria-pressed',
-      viewModel.commentButtonActive ? 'true' : 'false',
-    );
+    const commentPressed = viewModel.commentButtonActive ? 'true' : 'false';
+    if (this.commentButton && this.commentButton.getAttribute('aria-pressed') !== commentPressed) {
+      this.commentButton.setAttribute('aria-pressed', commentPressed);
+    }
     this.setButton(
       this.courseBuilderButton,
       viewModel.courseBuilderButtonText,
@@ -698,7 +728,8 @@ export class OverworldHudBridge {
   }
 
   destroy(): void {
-    this.collectionReminder.destroy();
+    this.collectionReminder?.destroy();
+    this.pendingCollectionReminder = null;
     this.setGhostRaceInfo(null);
     this.destroyed = true;
     this.playersOnlineWrapEl?.removeEventListener('pointerenter', this.handlePlayersOnlinePointerEnter);
@@ -730,6 +761,31 @@ export class OverworldHudBridge {
     this.fitButton?.removeEventListener('click', this.handleFitWorldClick);
     this.doc.removeEventListener('pointerdown', this.handleDocumentPointerDown, true);
     this.doc.removeEventListener('keydown', this.handleDocumentKeyDown, true);
+    this.authToplineResizeObserver?.disconnect();
+    this.doc.defaultView?.removeEventListener('resize', this.handleGoalDockLayoutDirty);
+    this.doc.defaultView?.removeEventListener('wallet-gate', this.handleWalletGateChange);
+  }
+
+  private updateCollectionReminder(context: OwnerCollectionContext | null): void {
+    this.pendingCollectionReminder = context;
+    if (this.collectionReminder) {
+      this.collectionReminder.update(context);
+      return;
+    }
+    if (!context || this.doc.documentElement.dataset.wallet !== 'yes' || this.collectionReminderLoading) {
+      return;
+    }
+    this.collectionReminderLoading = true;
+    void import('../../ui/setup/ownerCollectionReminder')
+      .then(({ OwnerCollectionReminder: Reminder }) => {
+        if (this.destroyed) return;
+        this.collectionReminder = new Reminder(this.doc, () => { void runtimeConfig.onEditRoom(true); });
+        this.collectionReminder.update(this.pendingCollectionReminder);
+      })
+      .catch((error: unknown) => {
+        this.collectionReminderLoading = false;
+        console.error('Owner collection reminder failed to load.', error);
+      });
   }
 
   private setText(element: HTMLElement | null, text: string): void {
@@ -754,7 +810,7 @@ export class OverworldHudBridge {
   private setTitleTone(
     tone: OverworldHudViewModel['selectedTitleTone'],
   ): void {
-    if (!this.selectedTitleEl) {
+    if (!this.selectedTitleEl || this.selectedTitleEl.dataset.worldTitleTone === tone) {
       return;
     }
 
@@ -767,7 +823,9 @@ export class OverworldHudBridge {
     }
 
     if (title.trim().length === 0) {
-      element.removeAttribute('title');
+      if (element.hasAttribute('title')) {
+        element.removeAttribute('title');
+      }
       return;
     }
 
@@ -808,17 +866,21 @@ export class OverworldHudBridge {
     }
 
     if (tone === 'default') {
-      this.saveStatusEl.removeAttribute('data-overworld-tone');
+      if (this.saveStatusEl.hasAttribute('data-overworld-tone')) {
+        this.saveStatusEl.removeAttribute('data-overworld-tone');
+      }
       return;
     }
 
-    this.saveStatusEl.setAttribute('data-overworld-tone', tone);
+    if (this.saveStatusEl.getAttribute('data-overworld-tone') !== tone) {
+      this.saveStatusEl.setAttribute('data-overworld-tone', tone);
+    }
   }
 
   private setStateTone(
     tone: OverworldHudViewModel['selectedStateTone']
   ): void {
-    if (!this.selectedStateEl) {
+    if (!this.selectedStateEl || this.selectedStateEl.getAttribute('data-world-state-tone') === tone) {
       return;
     }
 
@@ -832,7 +894,7 @@ export class OverworldHudBridge {
   private setMetaTone(
     tone: OverworldHudViewModel['selectedMetaTone']
   ): void {
-    if (!this.selectedMetaEl) {
+    if (!this.selectedMetaEl || this.selectedMetaEl.getAttribute('data-world-meta-tone') === tone) {
       return;
     }
 
@@ -1249,9 +1311,15 @@ export class OverworldHudBridge {
       return;
     }
 
-    this.updateGoalPanelDockPosition();
+    const becameVisible = viewModel.goalPanelVisible && !this.lastGoalPanelVisible;
+    this.lastGoalPanelVisible = viewModel.goalPanelVisible;
     this.goalPanelEl.classList.toggle('hidden', !viewModel.goalPanelVisible);
-    this.goalPanelEl.setAttribute('data-goal-panel-tone', viewModel.goalPanelTone);
+    if (viewModel.goalPanelVisible && (this.goalPanelDockDirty || becameVisible)) {
+      this.updateGoalPanelDockPosition();
+    }
+    if (this.goalPanelEl.getAttribute('data-goal-panel-tone') !== viewModel.goalPanelTone) {
+      this.goalPanelEl.setAttribute('data-goal-panel-tone', viewModel.goalPanelTone);
+    }
     this.setText(this.goalPanelRoomEl, viewModel.goalPanelRoomText);
     this.setText(this.goalPanelGoalEl, viewModel.goalPanelGoalText);
     this.setText(this.goalPanelTimerEl, viewModel.goalPanelTimerText);
@@ -1268,31 +1336,46 @@ export class OverworldHudBridge {
     }
 
     this.mobileGoalFooterEl.classList.toggle('hidden', !viewModel.goalPanelVisible);
-    this.mobileGoalFooterEl.setAttribute('data-goal-panel-tone', viewModel.goalPanelTone);
+    if (this.mobileGoalFooterEl.getAttribute('data-goal-panel-tone') !== viewModel.goalPanelTone) {
+      this.mobileGoalFooterEl.setAttribute('data-goal-panel-tone', viewModel.goalPanelTone);
+    }
     this.setText(this.mobileGoalFooterGoalEl, viewModel.goalPanelGoalText || viewModel.goalPanelRoomText);
     this.setText(this.mobileGoalFooterProgressEl, viewModel.goalPanelProgressText || viewModel.goalPanelRoomText);
     this.setText(this.mobileGoalFooterTimerEl, viewModel.goalPanelTimerText);
   }
 
   private updateGoalPanelDockPosition(): void {
+    this.goalPanelDockDirty = false;
     if (!this.goalPanelEl) {
       return;
     }
 
-    const authTopline = this.doc.querySelector('.auth-panel-topline');
+    const authTopline = this.authToplineEl ?? this.doc.querySelector('.auth-panel-topline');
     if (!(authTopline instanceof HTMLElement)) {
-      this.goalPanelEl.style.removeProperty('--world-goal-panel-anchor-span');
-      this.goalPanelEl.style.removeProperty('--world-goal-panel-available-width');
+      if (this.lastGoalPanelAnchorSpan !== '') {
+        this.lastGoalPanelAnchorSpan = '';
+        this.goalPanelEl.style.removeProperty('--world-goal-panel-anchor-span');
+      }
+      if (this.lastGoalPanelAvailableWidth !== '') {
+        this.lastGoalPanelAvailableWidth = '';
+        this.goalPanelEl.style.removeProperty('--world-goal-panel-available-width');
+      }
       return;
     }
 
     const viewportWidth = this.doc.documentElement.clientWidth || this.doc.body.clientWidth;
     const rect = authTopline.getBoundingClientRect();
-    const anchorSpan = Math.max(16, viewportWidth - rect.left);
-    const availableWidth = Math.max(210, rect.left - 28);
+    const anchorSpan = `${Math.max(16, viewportWidth - rect.left)}px`;
+    const availableWidth = `${Math.max(210, rect.left - 28)}px`;
 
-    this.goalPanelEl.style.setProperty('--world-goal-panel-anchor-span', `${anchorSpan}px`);
-    this.goalPanelEl.style.setProperty('--world-goal-panel-available-width', `${availableWidth}px`);
+    if (anchorSpan !== this.lastGoalPanelAnchorSpan) {
+      this.lastGoalPanelAnchorSpan = anchorSpan;
+      this.goalPanelEl.style.setProperty('--world-goal-panel-anchor-span', anchorSpan);
+    }
+    if (availableWidth !== this.lastGoalPanelAvailableWidth) {
+      this.lastGoalPanelAvailableWidth = availableWidth;
+      this.goalPanelEl.style.setProperty('--world-goal-panel-available-width', availableWidth);
+    }
   }
 
   private renderSignPanel(viewModel: OverworldHudViewModel): void {

@@ -8,7 +8,7 @@ vi.mock('phaser', () => ({
 
 import { TILE_SIZE } from '../config/room';
 import { DEFAULT_TRIANGLE_FILL, DEFAULT_TRIANGLE_STROKE } from '../config/trianglePiece';
-import { drawTrianglePieceToContext, paintTriangleCanvas } from './trianglePiecePaint';
+import { drawTrianglePieceToContext, ensureTriangleTexture, paintTriangleCanvas } from './trianglePiecePaint';
 
 describe('trianglePiecePaint', () => {
   it('paints opaque pixels inside a solid triangle', () => {
@@ -127,6 +127,7 @@ describe('trianglePiecePaint', () => {
     const scene = {
       textures: {
         exists: vi.fn(() => true),
+        addImage: vi.fn(),
         addCanvas: vi.fn(),
         get: vi.fn(() => ({ getSourceImage: () => sourceCanvas })),
       },
@@ -164,6 +165,7 @@ describe('trianglePiecePaint', () => {
       20,
     );
 
+    expect(scene.textures.addImage).not.toHaveBeenCalled();
     expect(scene.textures.addCanvas).not.toHaveBeenCalled();
     expect(drawImage).toHaveBeenCalledOnce();
     const [, , , , , destX, destY, destW, destH] = drawImage.mock.calls[0];
@@ -171,5 +173,65 @@ describe('trianglePiecePaint', () => {
     expect(destY).toBe(20 + Math.round(TILE_SIZE * 0.25));
     expect(destW).toBe(Math.max(1, Math.round(TILE_SIZE * 0.25)));
     expect(destH).toBe(Math.max(1, Math.round(TILE_SIZE * 0.25)));
+  });
+
+  it('registers static image textures and evicts unreferenced LRU triangle textures while keeping active ones', () => {
+    const existing = new Set<string>();
+    const removed: string[] = [];
+    const activeKeyRef = { current: '' };
+    const prevDocument = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+          putImageData: vi.fn(),
+        }),
+      }),
+    } as unknown as Document;
+    try {
+      const setFilter = vi.fn();
+      const addImage = vi.fn((key: string) => {
+        existing.add(key);
+        return { setFilter };
+      });
+      const textures = {
+        exists: (key: string) => existing.has(key),
+        addImage,
+        remove: (key: string) => {
+          existing.delete(key);
+          removed.push(key);
+        },
+      };
+      const scene = {
+        textures,
+        children: {
+          get list() {
+            return activeKeyRef.current ? [{ texture: { key: activeKeyRef.current } }] : [];
+          },
+        },
+        game: {
+          scene: {
+            get scenes() {
+              return [scene];
+            },
+          },
+        },
+      };
+      const firstKey = ensureTriangleTexture(scene as never, TILE_SIZE, -TILE_SIZE, '#000001', '#000000', null);
+      activeKeyRef.current = firstKey;
+      for (let i = 2; i <= 110; i += 1) {
+        const hex = `#${i.toString(16).padStart(6, '0').toUpperCase()}`;
+        ensureTriangleTexture(scene as never, TILE_SIZE, -TILE_SIZE, hex, '#000000', null);
+      }
+      expect(addImage).toHaveBeenCalledTimes(110);
+      expect(setFilter).toHaveBeenCalledWith(1);
+      expect(existing.has(firstKey)).toBe(true);
+      expect(removed.length).toBeGreaterThanOrEqual(10);
+      expect(existing.size).toBeLessThanOrEqual(96);
+    } finally {
+      globalThis.document = prevDocument;
+    }
   });
 });

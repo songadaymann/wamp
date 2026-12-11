@@ -12,6 +12,8 @@ interface UtilityInspectorTarget {
   setFocusedTriangleStrokeEnabled(enabled: boolean): void;
   setFocusedTriangleBackgroundEnabled(enabled: boolean): void;
   setTriangleOrientation(flipX: boolean, flipY: boolean): void;
+  setTrianglePaintMode(paintMode: boolean): void;
+  deletePinnedTriangle(): boolean;
 }
 
 export function utilityInspectorCallbacks(inspector: UtilityInspectorTarget) {
@@ -29,5 +31,7 @@ export function utilityInspectorCallbacks(inspector: UtilityInspectorTarget) {
     onSetFocusedTriangleStrokeEnabled: (enabled: boolean) => inspector.setFocusedTriangleStrokeEnabled(enabled),
     onSetFocusedTriangleBackgroundEnabled: (enabled: boolean) => inspector.setFocusedTriangleBackgroundEnabled(enabled),
     onSetTriangleOrientation: (flipX: boolean, flipY: boolean) => inspector.setTriangleOrientation(flipX, flipY),
+    onSetTrianglePaintMode: (paintMode: boolean) => inspector.setTrianglePaintMode(paintMode),
+    onDeleteFocusedTriangle: () => { inspector.deletePinnedTriangle(); },
   };
 }

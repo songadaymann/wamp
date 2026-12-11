@@ -404,6 +404,14 @@ export class CourseEditorObjectInspectorController {
     this.renderInspectorUi();
   }
 
+  setTrianglePaintMode(paintMode: boolean): void {
+    updateEditorState({ activeTool: 'triangle', trianglePaintMode: paintMode });
+    if (paintMode && this.pinnedInspector?.kind === 'triangle') {
+      this.pinnedInspector = null;
+    }
+    this.renderInspectorUi();
+  }
+
   refreshAfterHistory(): void {
     if (this.pinnedInspector?.kind === 'triangle') {
       const id = this.pinnedInspector.instanceId;

@@ -532,7 +532,7 @@
 
   .color-popover {
     position: fixed;
-    z-index: var(--z-editor-picker);
+    z-index: var(--z-phone-editor-popover);
     display: grid;
     gap: 8px;
     width: 184px;
@@ -552,8 +552,37 @@
     background: rgba(var(--wamp-black-rgb), 0.18);
   }
 
+  .triangle-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .triangle-panel-header > .section-label,
   .triangle-options-panel > .section-label {
     margin: 0;
+  }
+
+  .triangle-panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .triangle-mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .ball-weight-presets {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
   .triangle-options-body {
@@ -573,6 +602,11 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .triangle-color-label.is-locked,
+  .triangle-tile-fill-row.is-locked {
+    opacity: 0.72;
   }
 
   .triangle-color-row:has(input[type='checkbox']:not(:checked)) .color-swatch,
@@ -628,8 +662,8 @@
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr 1fr;
     gap: 4px;
-    width: 48px;
-    height: 48px;
+    width: 56px;
+    height: 56px;
     margin: 0;
     justify-self: center;
     flex-shrink: 0;
@@ -663,13 +697,14 @@
   }
 
   .triangle-orient-option.is-selected polygon,
-  .triangle-orient-option[aria-pressed='true'] polygon {
+  .triangle-orient-option[aria-checked='true'] polygon {
     fill: var(--editor-retro-green, var(--wamp-green));
   }
 
   html.color-pick-armed,
   html.color-pick-armed * {
     cursor: none !important;
+    touch-action: none;
   }
 
   .color-pick-reticle {
