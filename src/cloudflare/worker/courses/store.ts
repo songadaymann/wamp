@@ -5,6 +5,7 @@ import { normalizePlayerHearts, type PlayerHearts } from '../../../player/hearts
 import type { RequestAuthSource } from '../../../agents/model';
 import { cloneRoomSnapshot, countRoomPlacedObjectsByCategory, type RoomSnapshot } from '../../../persistence/roomModel';
 import {
+  COURSE_GOAL_TYPES,
   cloneCourseRecord,
   cloneCourseSnapshot,
   courseGoalRequiresStartPoint,
@@ -180,20 +181,20 @@ export async function loadPublishedCourseMembershipsInBounds(
         refs.room_id,
         course.id AS course_id,
         course.published_title,
-        course.published_json,
-        room_counts.room_count
+        json_extract(course.published_json, '$.goal.type') AS goal_type,
+        json_extract(course.published_json, '$.pitsAreDeadly') AS pits_are_deadly,
+        json_extract(course.published_json, '$.playerHearts') AS player_hearts,
+        (
+          SELECT COUNT(*)
+          FROM course_room_refs AS room_counts
+          WHERE room_counts.course_id = refs.course_id
+            AND room_counts.course_version = refs.course_version
+        ) AS room_count
       FROM course_room_refs refs
       INNER JOIN courses course
         ON course.id = refs.course_id
        AND course.published_version = refs.course_version
        AND course.published_json IS NOT NULL
-      INNER JOIN (
-        SELECT course_id, course_version, COUNT(*) AS room_count
-        FROM course_room_refs
-        GROUP BY course_id, course_version
-      ) room_counts
-        ON room_counts.course_id = refs.course_id
-       AND room_counts.course_version = refs.course_version
       WHERE refs.room_x BETWEEN ? AND ?
         AND refs.room_y BETWEEN ? AND ?
       ORDER BY refs.course_id ASC, refs.room_y ASC, refs.room_x ASC, refs.room_id ASC
@@ -204,21 +205,22 @@ export async function loadPublishedCourseMembershipsInBounds(
       room_id: string;
       course_id: string;
       published_title: string | null;
-      published_json: string | null;
+      goal_type: unknown;
+      pits_are_deadly: unknown;
+      player_hearts: unknown;
       room_count: number;
     }>();
 
-  const snapshotsByCourseId = new Map<string, CourseSnapshot | null>();
   return result.results.map((row) => {
-    if (!snapshotsByCourseId.has(row.course_id)) {
-      snapshotsByCourseId.set(row.course_id, row.published_json
-        ? parseStoredCourseSnapshot(row.published_json, row.course_id) : null);
-    }
-    const snapshot = snapshotsByCourseId.get(row.course_id);
+    const goalType = typeof row.goal_type === 'string'
+      ? COURSE_GOAL_TYPES.find((candidate) => candidate === row.goal_type) ?? null
+      : null;
+    const pitsAreDeadly = row.pits_are_deadly === 1 || row.pits_are_deadly === true;
+    const playerHearts = normalizePlayerHearts(row.player_hearts);
     return {
-      goalType: snapshot?.goal?.type ?? null,
-      ...(snapshot?.pitsAreDeadly === true ? { pitsAreDeadly: true } : {}),
-      ...(normalizePlayerHearts(snapshot?.playerHearts) > 1 ? { playerHearts: normalizePlayerHearts(snapshot?.playerHearts) } : {}),
+      goalType,
+      ...(pitsAreDeadly ? { pitsAreDeadly: true } : {}),
+      ...(playerHearts > 1 ? { playerHearts } : {}),
       roomId: row.room_id,
       courseId: row.course_id,
       courseTitle: row.published_title,

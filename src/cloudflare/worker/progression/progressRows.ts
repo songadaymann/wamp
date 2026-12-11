@@ -32,41 +32,37 @@ export async function loadUserIdentityRow(env: Env, userId: string): Promise<Use
     .first<UserRow>();
 }
 
-export async function loadUserProgressRow(env: Env, userId: string): Promise<UserProgressRow | null> {
-  const row = await env.DB.prepare(
-    `
-      SELECT
-        user_id,
-        total_pxp,
-        total_bxp,
-        total_cxp,
-        player_level,
-        builder_level,
-        curator_level,
-        hidden_trust_score,
-        trust_tier_internal,
-        founder_number,
-        builder_claim_limit_override,
-        builder_publish_limit_override,
-        builder_object_limit_override,
-        builder_collectible_limit_override,
-        builder_expanded_room_cell_limit_override,
-        builder_cap_override_reason,
-        builder_cap_override_updated_at,
-        builder_cap_override_updated_by,
-        badge_count,
-        trophy_count,
-        first_identity_qualified_at,
-        created_at,
-        updated_at
-      FROM user_progress
-      WHERE user_id = ?
-      LIMIT 1
-    `
-  )
-    .bind(userId)
-    .first<UserProgressRow>();
+export const USER_PROGRESS_SELECT_SQL = `
+  SELECT
+    user_id,
+    total_pxp,
+    total_bxp,
+    total_cxp,
+    player_level,
+    builder_level,
+    curator_level,
+    hidden_trust_score,
+    trust_tier_internal,
+    founder_number,
+    builder_claim_limit_override,
+    builder_publish_limit_override,
+    builder_object_limit_override,
+    builder_collectible_limit_override,
+    builder_expanded_room_cell_limit_override,
+    builder_cap_override_reason,
+    builder_cap_override_updated_at,
+    builder_cap_override_updated_by,
+    badge_count,
+    trophy_count,
+    first_identity_qualified_at,
+    created_at,
+    updated_at
+  FROM user_progress
+  WHERE user_id = ?
+  LIMIT 1
+`;
 
+export function normalizeUserProgressRow(row: UserProgressRow | null | undefined): UserProgressRow | null {
   if (!row) {
     return null;
   }
@@ -91,6 +87,13 @@ export async function loadUserProgressRow(env: Env, userId: string): Promise<Use
     badge_count: parseRowNumber(row.badge_count),
     trophy_count: parseRowNumber(row.trophy_count),
   };
+}
+
+export async function loadUserProgressRow(env: Env, userId: string): Promise<UserProgressRow | null> {
+  const row = await env.DB.prepare(USER_PROGRESS_SELECT_SQL)
+    .bind(userId)
+    .first<UserProgressRow>();
+  return normalizeUserProgressRow(row);
 }
 
 async function insertUserProgressRowIfAbsent(env: Env, row: UserProgressRow): Promise<void> {

@@ -48,7 +48,9 @@ interface ExpandedRoomMembershipRow {
   source_type: string | null;
   legacy_course_id: string | null;
   published_title: string | null;
-  published_json: string | null;
+  goal_type: unknown;
+  pits_are_deadly: unknown;
+  player_hearts: unknown;
   published_at: string | null;
   updated_at: string | null;
   room_id: string;
@@ -130,12 +132,14 @@ export async function loadPublishedExpandedRoomMembershipsForRoomIds(
   }
 
   const membershipsByRoomId = new Map<string, ExpandedRoomCellMembership>();
-  const nativeMemberships = await loadNativeExpandedRoomMembershipsForRoomIds(env, uniqueRoomIds);
+  const [nativeMemberships, legacyMemberships] = await Promise.all([
+    loadNativeExpandedRoomMembershipsForRoomIds(env, uniqueRoomIds),
+    loadLegacyCourseMembershipsAsExpandedRoomsForRoomIds(env, uniqueRoomIds),
+  ]);
   for (const membership of nativeMemberships) {
     membershipsByRoomId.set(membership.roomId, membership);
   }
 
-  const legacyMemberships = await loadLegacyCourseMembershipsAsExpandedRoomsForRoomIds(env, uniqueRoomIds);
   for (const membership of legacyMemberships) {
     if (membershipsByRoomId.has(membership.roomId)) {
       continue;
@@ -261,7 +265,9 @@ async function loadNativeExpandedRoomMembershipsInBounds(
           rooms.source_type,
           rooms.legacy_course_id,
           rooms.published_title,
-          rooms.published_json,
+          json_extract(rooms.published_json, '$.goal.type') AS goal_type,
+          json_extract(rooms.published_json, '$.pitsAreDeadly') AS pits_are_deadly,
+          json_extract(rooms.published_json, '$.playerHearts') AS player_hearts,
           rooms.published_at,
           rooms.updated_at,
           cells.room_id,
@@ -270,7 +276,12 @@ async function loadNativeExpandedRoomMembershipsInBounds(
           cells.room_version,
           cells.room_title,
           cells.protected_minted,
-          counts.cell_count
+          (
+            SELECT COUNT(*)
+            FROM expanded_room_cells AS counts
+            WHERE counts.expanded_room_id = cells.expanded_room_id
+              AND counts.expanded_room_version = cells.expanded_room_version
+          ) AS cell_count
         FROM expanded_room_cells cells
         INNER JOIN expanded_rooms rooms
           ON rooms.id = cells.expanded_room_id
@@ -278,13 +289,6 @@ async function loadNativeExpandedRoomMembershipsInBounds(
          AND rooms.published_json IS NOT NULL
          AND rooms.published_version IS NOT NULL
          AND rooms.archived_at IS NULL
-        INNER JOIN (
-          SELECT expanded_room_id, expanded_room_version, COUNT(*) AS cell_count
-          FROM expanded_room_cells
-          GROUP BY expanded_room_id, expanded_room_version
-        ) counts
-          ON counts.expanded_room_id = cells.expanded_room_id
-         AND counts.expanded_room_version = cells.expanded_room_version
         WHERE cells.room_x BETWEEN ? AND ?
           AND cells.room_y BETWEEN ? AND ?
         ORDER BY
@@ -346,7 +350,9 @@ async function loadNativeExpandedRoomMembershipsForRoomIds(
             rooms.source_type,
             rooms.legacy_course_id,
             rooms.published_title,
-            rooms.published_json,
+            json_extract(rooms.published_json, '$.goal.type') AS goal_type,
+            json_extract(rooms.published_json, '$.pitsAreDeadly') AS pits_are_deadly,
+            json_extract(rooms.published_json, '$.playerHearts') AS player_hearts,
             rooms.published_at,
             rooms.updated_at,
             cells.room_id,
@@ -355,7 +361,12 @@ async function loadNativeExpandedRoomMembershipsForRoomIds(
             cells.room_version,
             cells.room_title,
             cells.protected_minted,
-            counts.cell_count
+            (
+              SELECT COUNT(*)
+              FROM expanded_room_cells AS counts
+              WHERE counts.expanded_room_id = cells.expanded_room_id
+                AND counts.expanded_room_version = cells.expanded_room_version
+            ) AS cell_count
           FROM expanded_room_cells cells
           INNER JOIN expanded_rooms rooms
             ON rooms.id = cells.expanded_room_id
@@ -363,13 +374,6 @@ async function loadNativeExpandedRoomMembershipsForRoomIds(
            AND rooms.published_json IS NOT NULL
            AND rooms.published_version IS NOT NULL
            AND rooms.archived_at IS NULL
-          INNER JOIN (
-            SELECT expanded_room_id, expanded_room_version, COUNT(*) AS cell_count
-            FROM expanded_room_cells
-            GROUP BY expanded_room_id, expanded_room_version
-          ) counts
-            ON counts.expanded_room_id = cells.expanded_room_id
-           AND counts.expanded_room_version = cells.expanded_room_version
           WHERE cells.room_id IN (${roomIdChunk.map(() => '?').join(', ')})
           ORDER BY
             cells.room_y ASC,
@@ -504,12 +508,27 @@ async function loadNativeExpandedRoomCells(
   }));
 }
 
+function extractPublishedGameplaySettings(row: {
+  goal_type: unknown;
+  pits_are_deadly: unknown;
+  player_hearts: unknown;
+}): {
+  goalType: ExpandedRoomGoalType | null;
+  pitsAreDeadly: boolean;
+  playerHearts: PlayerHearts;
+} {
+  return {
+    goalType: isExpandedRoomGoalType(row.goal_type) ? row.goal_type : null,
+    pitsAreDeadly: row.pits_are_deadly === 1 || row.pits_are_deadly === true,
+    playerHearts: normalizePlayerHearts(row.player_hearts),
+  };
+}
+
 function normalizeNativeMembershipRows(
   rows: ExpandedRoomMembershipRow[]
 ): ExpandedRoomCellMembership[] {
   const memberships: ExpandedRoomCellMembership[] = [];
   const membershipsByRoomId = new Map<string, ExpandedRoomCellMembership>();
-  const settingsById = new Map<string, ReturnType<typeof getPublishedGameplaySettings>>();
   for (const row of rows) {
     const cellCount = Number(row.cell_count ?? 0);
     const source = normalizeExpandedRoomSource(row.source_type, cellCount);
@@ -518,11 +537,7 @@ function normalizeNativeMembershipRows(
       (source === 'legacy_course'
         ? getLegacyCourseIdFromExpandedRoomId(row.expanded_room_id)
         : null);
-    let settings = settingsById.get(row.expanded_room_id);
-    if (!settings) {
-      settings = getPublishedGameplaySettings(row.published_json);
-      settingsById.set(row.expanded_room_id, settings);
-    }
+    const settings = extractPublishedGameplaySettings(row);
     const membership: ExpandedRoomCellMembership = {
       expandedRoomId: row.expanded_room_id,
       title: row.published_title,
@@ -592,20 +607,20 @@ async function loadLegacyCourseMembershipsAsExpandedRoomsForRoomIds(
           refs.room_y,
           course.id AS course_id,
           course.published_title,
-          course.published_json,
-          room_counts.room_count
+          json_extract(course.published_json, '$.goal.type') AS goal_type,
+          json_extract(course.published_json, '$.pitsAreDeadly') AS pits_are_deadly,
+          json_extract(course.published_json, '$.playerHearts') AS player_hearts,
+          (
+            SELECT COUNT(*)
+            FROM course_room_refs AS room_counts
+            WHERE room_counts.course_id = refs.course_id
+              AND room_counts.course_version = refs.course_version
+          ) AS room_count
         FROM course_room_refs refs
         INNER JOIN courses course
           ON course.id = refs.course_id
          AND course.published_version = refs.course_version
          AND course.published_json IS NOT NULL
-        INNER JOIN (
-          SELECT course_id, course_version, COUNT(*) AS room_count
-          FROM course_room_refs
-          GROUP BY course_id, course_version
-        ) room_counts
-          ON room_counts.course_id = refs.course_id
-         AND room_counts.course_version = refs.course_version
         WHERE refs.room_id IN (${roomIdChunk.map(() => '?').join(', ')})
         ORDER BY refs.course_id ASC, refs.room_y ASC, refs.room_x ASC, refs.room_id ASC
       `
@@ -617,17 +632,14 @@ async function loadLegacyCourseMembershipsAsExpandedRoomsForRoomIds(
         room_y: number;
         course_id: string;
         published_title: string | null;
-        published_json: string | null;
+        goal_type: unknown;
+        pits_are_deadly: unknown;
+        player_hearts: unknown;
         room_count: number;
       }>();
 
-    const settingsByCourseId = new Map<string, ReturnType<typeof getPublishedGameplaySettings>>();
     for (const row of result.results) {
-      let settings = settingsByCourseId.get(row.course_id);
-      if (!settings) {
-        settings = getPublishedGameplaySettings(row.published_json);
-        settingsByCourseId.set(row.course_id, settings);
-      }
+      const settings = extractPublishedGameplaySettings(row);
       const goalType: CourseGoalType | null = toCourseGoalType(settings.goalType);
       memberships.push({
         ...createExpandedRoomSummaryFromLegacyCourse({

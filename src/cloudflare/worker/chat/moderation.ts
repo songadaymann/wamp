@@ -124,6 +124,11 @@ export function assertViewerCanModerateTarget(options: {
   throw new HttpError(403, `You do not have permission to ${actionLabel}.`);
 }
 
+export function isChatOwnerEmail(env: Env, email: string | null | undefined): boolean {
+  const normalizedEmail = email ? normalizeEmail(email) : null;
+  return Boolean(normalizedEmail && getChatOwnerEmailSet(env).has(normalizedEmail));
+}
+
 function getChatOwnerEmailSet(env: Env): Set<string> {
   const configured = env.CHAT_OWNER_EMAILS?.trim();
   if (!configured) {
