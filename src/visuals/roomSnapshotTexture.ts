@@ -24,9 +24,12 @@ import {
   registerCustomSpritesFromSnapshot,
 } from '../customSprites/registry';
 import {
+  CUSTOM_ROOM_TILE_ATLAS_COLUMNS,
   getCustomRoomTileDefinitionForGid,
+  getCustomRoomTileIndexForGid,
   getCustomRoomTileSignature,
 } from '../customTiles/model';
+import { getCustomRoomTileAtlasCanvas } from '../customTiles/draw';
 import { drawCustomRoomTileToContext } from '../customTiles/runtime';
 import { resolveRoomBackground } from '../backgrounds/model';
 import {
@@ -455,6 +458,7 @@ export function drawRoomTileLayerRowsToContext(
 ): void {
   const firstRow = Phaser.Math.Clamp(Math.floor(startRow), 0, ROOM_HEIGHT);
   const lastRow = Phaser.Math.Clamp(Math.ceil(endRow), firstRow, ROOM_HEIGHT);
+  const customAtlasCanvas = getCustomRoomTileAtlasCanvas(room.customTiles);
   for (let y = firstRow; y < lastRow; y += 1) {
     const row = room.tileData[layerName]?.[y];
     if (!row) continue;
@@ -465,15 +469,33 @@ export function drawRoomTileLayerRowsToContext(
 
       const customTile = getCustomRoomTileDefinitionForGid(room, gid);
       if (customTile) {
-        drawCustomTileFrame(
-          context,
-          customTile,
-          offsetX + x * tilePixelSize,
-          offsetY + y * tilePixelSize,
-          tilePixelSize,
-          flipX,
-          flipY,
-        );
+        const customIndex = customAtlasCanvas ? getCustomRoomTileIndexForGid(gid) : null;
+        if (customAtlasCanvas && customIndex !== null) {
+          const sourceCol = customIndex % CUSTOM_ROOM_TILE_ATLAS_COLUMNS;
+          const sourceRow = Math.floor(customIndex / CUSTOM_ROOM_TILE_ATLAS_COLUMNS);
+          drawTileFrame(
+            context,
+            customAtlasCanvas,
+            sourceCol * TILE_SIZE,
+            sourceRow * TILE_SIZE,
+            offsetX + x * tilePixelSize,
+            offsetY + y * tilePixelSize,
+            tilePixelSize,
+            tilePixelSize,
+            flipX,
+            flipY,
+          );
+        } else {
+          drawCustomTileFrame(
+            context,
+            customTile,
+            offsetX + x * tilePixelSize,
+            offsetY + y * tilePixelSize,
+            tilePixelSize,
+            flipX,
+            flipY,
+          );
+        }
         continue;
       }
 
@@ -574,6 +596,20 @@ function drawTileFrame(
   flipX: boolean,
   flipY: boolean,
 ): void {
+  if (!flipX && !flipY) {
+    context.drawImage(
+      sourceImage,
+      sx,
+      sy,
+      TILE_SIZE,
+      TILE_SIZE,
+      dx,
+      dy,
+      sizeX,
+      sizeY,
+    );
+    return;
+  }
   context.save();
   context.translate(dx + (flipX ? sizeX : 0), dy + (flipY ? sizeY : 0));
   context.scale(flipX ? -1 : 1, flipY ? -1 : 1);

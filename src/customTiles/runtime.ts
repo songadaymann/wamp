@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import { TILE_SIZE } from '../config/room';
-import { drawCustomRoomTileToContext } from './draw';
+import {
+  drawCustomRoomTileRangeToImageData,
+  drawCustomRoomTileToContext,
+} from './draw';
 import { onBlockedCustomSpritesChanged } from '../customSprites/blocklist';
 import {
   CUSTOM_ROOM_TILE_ATLAS_COLUMNS,
@@ -247,6 +250,9 @@ function drawCustomRoomTileRangeToContext(
     CUSTOM_ROOM_TILE_MAX_TILES,
     Math.max(firstIndex, Math.floor(endIndex)),
   );
+  if (drawCustomRoomTileRangeToImageData(context, tiles, firstIndex, lastIndex)) {
+    return;
+  }
   for (let index = firstIndex; index < lastIndex; index += 1) {
     drawCustomRoomTileToContext(
       context,
