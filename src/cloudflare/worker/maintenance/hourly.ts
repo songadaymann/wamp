@@ -40,6 +40,8 @@ export async function runHourlyMaintenance(env: Env, date: Date): Promise<void> 
     }
   }
   if (failures.length > 0) {
-    throw new AggregateError(failures, `Hourly maintenance failed in ${failures.length} step(s).`);
+    const error = new Error(`Hourly maintenance failed in ${failures.length} step(s).`);
+    (error as Error & { errors?: unknown[] }).errors = failures;
+    throw error;
   }
 }

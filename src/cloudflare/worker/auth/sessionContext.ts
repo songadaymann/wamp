@@ -106,7 +106,7 @@ export async function loadSessionViewerContext(
     chatBanAuditCreatedAt: chatBanAuditRow?.created_at ?? null,
     activeChatBanPresent: activeChatBanRow !== null,
     activeChatBanCreatedAt: activeChatBanRow?.created_at ?? null,
-    accountCreatedAt: hasUserCreatedAt ? user.createdAt : (userRow?.created_at ?? null),
+    accountCreatedAt: (hasUserCreatedAt ? user.createdAt : userRow?.created_at) ?? null,
     nowMs: Date.parse(nowIso),
   });
   const capabilities = buildBuilderCapabilitySummary(env, progress, 'session', trustState.effectiveTier);

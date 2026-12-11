@@ -1,5 +1,4 @@
-import type { RoomSnapshot } from '../../../persistence/roomModel';
-import type { RoomSnapshotQueryReference } from '../../../persistence/worldModel';
+import type { RoomSnapshot, RoomSnapshotQueryReference } from '../../../persistence/roomModel';
 import type { D1PreparedStatement, Env } from '../core/types';
 
 export type CurrentPreviewReference = Extract<RoomSnapshotQueryReference, { kind: 'current_preview' }>;

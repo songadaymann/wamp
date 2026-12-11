@@ -29,7 +29,9 @@ function captureSqlAndExplain(f: ReturnType<typeof fixture>) {
       for (const { sql, bindings } of queries) {
         // Must project fields via json_extract, not transfer entire published_json blobs.
         expect(sql).not.toMatch(/,\s*(?:rooms|course)\.published_json\b/i);
-        const planRows = f.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...bindings) as Array<{ detail: string }>;
+        const planRows = f.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(
+          ...(bindings as Array<string | number | null>),
+        ) as Array<{ detail: string }>;
         const planText = planRows.map((row) => row.detail).join('\n');
         expect(planText).not.toMatch(/\bSCAN expanded_room_cells\b/);
         expect(planText).not.toMatch(/\bSCAN course_room_refs\b/);

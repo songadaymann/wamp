@@ -250,7 +250,7 @@ export function getAuthDebugState(): AuthDebugState {
 }
 
 export async function refreshAuthSession(): Promise<void> {
-  await refreshSession();
+  await refreshSession({ force: true });
 }
 
 export function syncChatModerationState(viewer: ChatModerationViewer): void {
@@ -361,17 +361,19 @@ async function initializeWalletConnect(): Promise<void> {
   refreshPartykitConfiguration();
 }
 
-let inFlightSessionRefresh: { generation: number; promise: Promise<void> } | null = null;
+let sessionRefreshNonce = 0;
+let inFlightSessionRefresh: { generation: number; nonce: number; promise: Promise<void> } | null = null;
 
-async function refreshSession(): Promise<void> {
+async function refreshSession(options: { force?: boolean } = {}): Promise<void> {
   const generation = sessionGeneration;
-  if (inFlightSessionRefresh && inFlightSessionRefresh.generation === generation) {
+  if (!options.force && inFlightSessionRefresh && inFlightSessionRefresh.generation === generation) {
     return inFlightSessionRefresh.promise;
   }
+  const nonce = ++sessionRefreshNonce;
   const run = (async () => {
     try {
       const session = await apiRequest<AuthSessionResponse>('/api/auth/session');
-      if (generation !== sessionGeneration) return;
+      if (generation !== sessionGeneration || nonce !== sessionRefreshNonce) return;
       setRuntimeWalletProjectId(session.walletProjectId);
       setRuntimePartykitConfig(session.partykitHost, session.partykitParty);
       state = transitionAuthState(state, { type: 'session', session, preserveGuestStatus: window.location.search.includes('auth=') });
@@ -395,7 +397,7 @@ async function refreshSession(): Promise<void> {
         lastDisplayNameAvailability = null;
       }
     } catch (error) {
-      if (generation !== sessionGeneration) return;
+      if (generation !== sessionGeneration || nonce !== sessionRefreshNonce) return;
       console.error('Failed to load auth session', error);
       state = transitionAuthState(state, { type: 'session-failed' });
       authIdentityProfile = null;
@@ -407,7 +409,7 @@ async function refreshSession(): Promise<void> {
 
     renderAuthUi();
   })();
-  const entry = { generation, promise: run };
+  const entry = { generation, nonce, promise: run };
   inFlightSessionRefresh = entry;
   try {
     await run;
@@ -607,7 +609,7 @@ async function verifyEmailCode(): Promise<void> {
     });
     hideEmailCodeEntry();
     state = transitionAuthState(state, { type: 'email-verified' });
-    await refreshSession();
+    await refreshSession({ force: true });
   } catch (error) {
     if (emailCodeStatus) emailCodeStatus.textContent = getErrorMessage(error, 'Could not verify code.');
     emailCodeInput?.focus();
@@ -731,7 +733,7 @@ async function updateDisplayName(): Promise<void> {
     state.status = getErrorMessage(error, 'Failed to update display name.');
   } finally {
     setLoading(false);
-    await refreshSession();
+    await refreshSession({ force: true });
   }
 }
 
@@ -843,7 +845,7 @@ async function authenticateWithWallet(): Promise<void> {
     window.removeEventListener('wallet-gate', changed);
     window.removeEventListener('pagehide', leaving);
     controller.abort();
-    await refreshSession();
+    await refreshSession({ force: true });
     if (failure) state.status = failure;
     setLoading(false);
   }

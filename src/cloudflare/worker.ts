@@ -446,7 +446,9 @@ export default {
       console.log(JSON.stringify({ event: 'daily-feature-email-scheduled', sent: dailyNotices }));
     });
     if (failures.length > 0) {
-      throw new AggregateError(failures, `Scheduled cron "${event.cron}" failed in ${failures.length} step(s).`);
+      const error = new Error(`Scheduled cron "${event.cron}" failed in ${failures.length} step(s).`);
+      (error as Error & { errors?: unknown[] }).errors = failures;
+      throw error;
     }
   },
   async fetch(request: Request, env: Env, ctx?: WorkerExecutionContext): Promise<Response> {

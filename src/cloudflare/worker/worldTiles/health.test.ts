@@ -181,4 +181,14 @@ describe('direct world map alerts with durable delivery', () => {
     expect(deliveries.size).toBe(1);
     expect((await loadWorldMapHealthStatus(env)).pendingAlerts).toBe(0);
   });
+  it('dead-letters alerts after reaching the max-attempt ceiling even on plain provider errors (F335)', async () => {
+    sqlite.prepare(`INSERT INTO world_map_health_alerts (id, kind, message_json, created_at, attempts) VALUES (?, 'outage', ?, ?, 11)`)
+      .run('exhausted-alert', JSON.stringify({ from: 'noreply@wamp.land', to: 'owner@example.test', subject: 'Old', text: 'old' }), later(-600));
+    mailStatus = 503;
+    await expect(check(NOW)).rejects.toThrow('HTTP 503');
+    const row = events()[0];
+    expect(row.attempts).toBe(12);
+    expect(row.failed_at).toBe(NOW);
+    expect((await loadWorldMapHealthStatus(env)).pendingAlerts).toBe(0);
+  });
 });

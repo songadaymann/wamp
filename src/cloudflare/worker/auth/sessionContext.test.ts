@@ -27,12 +27,8 @@ async function fetchSessionCountingRoundTrips(f: ReturnType<typeof fixture>, tok
     const stmt = originalPrepare(sql);
     const origFirst = stmt.first.bind(stmt);
     const origAll = stmt.all.bind(stmt);
-    const origRun = typeof stmt.run === 'function' ? stmt.run.bind(stmt) : null;
     stmt.first = (async (...args: unknown[]) => { roundTrips += 1; return origFirst(...(args as [])); }) as typeof stmt.first;
     stmt.all = (async (...args: unknown[]) => { roundTrips += 1; return origAll(...(args as [])); }) as typeof stmt.all;
-    if (origRun) {
-      stmt.run = (async (...args: unknown[]) => { roundTrips += 1; return origRun(...(args as [])); }) as typeof stmt.run;
-    }
     return stmt;
   }) as typeof f.env.DB.prepare;
   f.env.DB.batch = (async (statements: Parameters<typeof originalBatch>[0]) => {

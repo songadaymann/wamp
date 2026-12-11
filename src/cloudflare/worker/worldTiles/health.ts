@@ -10,6 +10,7 @@ export const WORLD_MAP_HEALTH_CRON = '7,22,37,52 * * * *';
 const REMINDER_MS = 24 * 60 * 60 * 1000;
 const BASE_RETRY_BACKOFF_MS = 5 * 60 * 1000;
 const MAX_RETRY_BACKOFF_MS = 4 * 60 * 60 * 1000;
+const MAX_ALERT_ATTEMPTS = 12;
 const HEALTH_URL = 'https://api.wamp.land/api/world/tiles/config';
 const DOC_URL = 'https://github.com/songadaymann/wamp/blob/main/docs/overworld-tile-pyramid.md';
 type AlertKind = 'outage' | 'reminder' | 'recovery' | 'test';
@@ -141,14 +142,15 @@ async function sendPendingAlerts(db: D1DatabaseSession, env: Env, now: string, f
       sent += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Fast-map email delivery failed.';
-      if (isPermanentDeliveryHttpFailure(error)) {
-        // Dead-letter permanent 4xx alerts so they cannot head-of-line block newer incidents (F335).
+      const attemptCount = Number(alert.attempts ?? 1);
+      if (isPermanentDeliveryHttpFailure(error) || error instanceof SyntaxError || attemptCount >= MAX_ALERT_ATTEMPTS) {
+        // Dead-letter permanent 4xx, malformed payloads, or exhausted rows so they cannot block newer incidents (F335).
         await db.batch([db.prepare(`UPDATE world_map_health_alerts SET failed_at = ?, lease_token = NULL, lease_until = NULL,
           last_error = ? WHERE id = ? AND lease_token = ?`).bind(now, message.slice(0, 300), alert.id, token)]);
         deadLetterError ??= message;
         continue;
       }
-      const retryUntil = new Date(Date.parse(now) + computeAlertRetryBackoffMs(Number(alert.attempts ?? 1))).toISOString();
+      const retryUntil = new Date(Date.parse(now) + computeAlertRetryBackoffMs(attemptCount)).toISOString();
       await db.batch([db.prepare(`UPDATE world_map_health_alerts SET lease_token = NULL, lease_until = ?,
         last_error = ? WHERE id = ? AND lease_token = ?`).bind(retryUntil, message.slice(0, 300), alert.id, token)]);
       throw new Error(message);
