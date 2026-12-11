@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { createRoomTileSprite } from './roomTileSprite';
 import { drawStarfieldToContext } from './starfieldCanvas';
 
 export {
@@ -66,7 +67,8 @@ export function createStarfieldTileSprite(
     textureKey?: string;
   },
 ): Phaser.GameObjects.TileSprite {
-  const sprite = scene.add.tileSprite(
+  const sprite = createRoomTileSprite(
+    scene,
     options.x,
     options.y,
     options.width,
