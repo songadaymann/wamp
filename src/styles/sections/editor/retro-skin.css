@@ -620,7 +620,7 @@
   }
 
   body[data-app-mode='editor'] #sidebar .triangle-orient-option.is-selected polygon,
-  body[data-app-mode='editor'] #sidebar .triangle-orient-option[aria-pressed='true'] polygon {
+  body[data-app-mode='editor'] #sidebar .triangle-orient-option[aria-checked='true'] polygon {
     fill: var(--editor-retro-green);
   }
 

@@ -17,11 +17,39 @@ export function isColorPickArmed(): boolean {
   return colorPickArmed;
 }
 
+const TOUCH_PICK_LOUPE_OFFSET_Y = 64;
+
+export function computeColorPopoverPosition(
+  anchorRect: { left: number; top: number; bottom: number },
+  popoverWidth: number,
+  popoverHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  bottomClearance = 8,
+): { left: number; top: number } {
+  const gap = 6;
+  const margin = 8;
+  const left = Math.min(
+    Math.max(margin, anchorRect.left),
+    Math.max(margin, viewportWidth - popoverWidth - margin),
+  );
+  const maxBottom = viewportHeight - Math.max(margin, bottomClearance);
+  let top = anchorRect.bottom + gap;
+  if (top + popoverHeight > maxBottom) {
+    const flippedTop = anchorRect.top - popoverHeight - gap;
+    top = flippedTop >= margin
+      ? flippedTop
+      : Math.max(margin, maxBottom - popoverHeight);
+  }
+  return { left, top };
+}
+
 export class EditorColorPopover {
   private hsv = { h: 0, s: 0, v: 1 };
   private openTarget: ((hex: string) => void) | null = null;
   private anchor: HTMLElement | null = null;
   private picking = false;
+  private touchPickPointerId: number | null = null;
   private reticle: HTMLElement | null = null;
   private reticleCanvas: HTMLCanvasElement | null = null;
   private reticleHex: HTMLElement | null = null;
@@ -57,7 +85,20 @@ export class EditorColorPopover {
       draggingSquare = false;
       if (square?.hasPointerCapture(event.pointerId)) square.releasePointerCapture(event.pointerId);
     };
+    const handleHueInput = () => {
+      if (!hue) return;
+      this.hsv.h = Number(hue.value) || 0;
+      this.emit();
+    };
+    const handleHexChange = () => {
+      if (!hex) return;
+      const next = normalizeHex(hex.value);
+      if (!next) return;
+      this.hsv = hexToHsv(next);
+      this.emit();
+    };
     const dismissOutside = (event: PointerEvent) => {
+      if (this.picking) return;
       if (!shouldDismissColorPopover(event.target, popover, this.anchor)) return;
       this.close();
     };
@@ -66,16 +107,8 @@ export class EditorColorPopover {
     square?.addEventListener('pointermove', slideSquare);
     square?.addEventListener('pointerup', releaseSquare);
     square?.addEventListener('pointercancel', releaseSquare);
-    hue?.addEventListener('input', () => {
-      this.hsv.h = Number(hue.value) || 0;
-      this.emit();
-    });
-    hex?.addEventListener('change', () => {
-      const next = normalizeHex(hex.value);
-      if (!next) return;
-      this.hsv = hexToHsv(next);
-      this.emit();
-    });
+    hue?.addEventListener('input', handleHueInput);
+    hex?.addEventListener('change', handleHexChange);
     const armDropper = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -85,25 +118,66 @@ export class EditorColorPopover {
     dropper?.addEventListener('click', armDropper);
     popover?.addEventListener('pointerdown', keepInside);
     const doc = popover?.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+    const touchLoupePoint = (event: PointerEvent) => ({
+      x: event.clientX,
+      y: Math.max(24, event.clientY - TOUCH_PICK_LOUPE_OFFSET_Y),
+    });
     const pickPixel = (event: PointerEvent) => {
       if (!this.picking) return;
       if (isDomNode(event.target) && (popover?.contains(event.target) || dropper?.contains(event.target))) return;
-      this.cancelPick();
       event.preventDefault();
       event.stopImmediatePropagation();
-      this.sampleCanvas(event);
+      if (event.pointerType === 'touch') {
+        this.touchPickPointerId = event.pointerId;
+        this.reticleClient = touchLoupePoint(event);
+        this.queueReticle();
+        return;
+      }
+      this.cancelPick();
+      this.sampleCanvasPoint(event.clientX, event.clientY);
     };
     const moveReticle = (event: PointerEvent) => {
       if (!this.picking) return;
-      this.reticleClient = { x: event.clientX, y: event.clientY };
+      if (event.pointerType === 'touch') {
+        if (this.touchPickPointerId !== event.pointerId) return;
+        event.preventDefault();
+        this.reticleClient = touchLoupePoint(event);
+      } else {
+        this.reticleClient = { x: event.clientX, y: event.clientY };
+      }
       this.queueReticle();
     };
-    const cancelPickKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') this.cancelPick();
+    const finishTouchPick = (event: PointerEvent) => {
+      if (!this.picking || this.touchPickPointerId !== event.pointerId) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const target = touchLoupePoint(event);
+      this.cancelPick();
+      this.sampleCanvasPoint(target.x, target.y);
+    };
+    const cancelTouchPick = (event: PointerEvent) => {
+      if (this.touchPickPointerId !== event.pointerId) return;
+      this.cancelPick();
+    };
+    const handleEscapeKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (this.picking) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.cancelPick();
+        return;
+      }
+      if (popover && !popover.classList.contains('hidden')) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+      }
     };
     doc?.addEventListener('pointerdown', pickPixel, true);
     doc?.addEventListener('pointermove', moveReticle, true);
-    doc?.addEventListener('keydown', cancelPickKey);
+    doc?.addEventListener('pointerup', finishTouchPick, true);
+    doc?.addEventListener('pointercancel', cancelTouchPick, true);
+    doc?.addEventListener('keydown', handleEscapeKey, true);
     doc?.addEventListener('pointerdown', dismissOutside, true);
     if (square) {
       cleanup.push(() => {
@@ -113,6 +187,8 @@ export class EditorColorPopover {
         square.removeEventListener('pointercancel', releaseSquare);
       });
     }
+    if (hue) cleanup.push(() => hue.removeEventListener('input', handleHueInput));
+    if (hex) cleanup.push(() => hex.removeEventListener('change', handleHexChange));
     if (dropper) cleanup.push(() => dropper.removeEventListener('click', armDropper));
     if (popover) cleanup.push(() => popover.removeEventListener('pointerdown', keepInside));
     if (doc) {
@@ -124,7 +200,9 @@ export class EditorColorPopover {
         this.reticleHex = null;
         doc.removeEventListener('pointerdown', pickPixel, true);
         doc.removeEventListener('pointermove', moveReticle, true);
-        doc.removeEventListener('keydown', cancelPickKey);
+        doc.removeEventListener('pointerup', finishTouchPick, true);
+        doc.removeEventListener('pointercancel', cancelTouchPick, true);
+        doc.removeEventListener('keydown', handleEscapeKey, true);
         doc.removeEventListener('pointerdown', dismissOutside, true);
       });
     }
@@ -138,19 +216,36 @@ export class EditorColorPopover {
       this.close();
       return;
     }
+    const doc = popover.ownerDocument;
+    if (doc?.body && popover.parentElement !== doc.body) {
+      doc.body.append(popover);
+    }
     this.anchor = anchor;
     this.openTarget = onColor;
     this.hsv = hexToHsv(normalizeHex(hex) ?? '#FFFFFF');
     popover.classList.remove('hidden');
     const anchorRect = anchor.getBoundingClientRect();
     const width = popover.offsetWidth || 184;
-    const left = Math.min(
-      Math.max(8, anchorRect.left),
-      Math.max(8, (popover.ownerDocument.defaultView?.innerWidth ?? 800) - width - 8),
+    const height = popover.offsetHeight || 220;
+    const view = doc?.defaultView;
+    const viewportWidth = view?.innerWidth ?? 800;
+    const viewportHeight = view?.innerHeight ?? 600;
+    const dock = doc?.getElementById('editor-shell-dock');
+    const dockRect = dock && !dock.classList.contains('hidden') ? dock.getBoundingClientRect() : null;
+    const bottomClearance = dockRect && dockRect.height > 0 && dockRect.top > viewportHeight * 0.5
+      ? Math.max(8, viewportHeight - dockRect.top + 8)
+      : 8;
+    const pos = computeColorPopoverPosition(
+      anchorRect,
+      width,
+      height,
+      viewportWidth,
+      viewportHeight,
+      bottomClearance,
     );
     popover.style.position = 'fixed';
-    popover.style.left = `${left}px`;
-    popover.style.top = `${anchorRect.bottom + 6}px`;
+    popover.style.left = `${pos.left}px`;
+    popover.style.top = `${pos.top}px`;
     this.paint();
   }
 
@@ -198,6 +293,7 @@ export class EditorColorPopover {
 
   private armPick(): void {
     this.picking = true;
+    this.touchPickPointerId = null;
     colorPickArmed = true;
     const doc = this.elements.popover?.ownerDocument ?? document;
     doc.documentElement.classList.add('color-pick-armed');
@@ -207,6 +303,7 @@ export class EditorColorPopover {
 
   private cancelPick(): void {
     this.picking = false;
+    this.touchPickPointerId = null;
     colorPickArmed = false;
     this.reticleQueued = false;
     const doc = this.elements.popover?.ownerDocument ?? (typeof document === 'undefined' ? null : document);
@@ -274,8 +371,8 @@ export class EditorColorPopover {
    * The eyedropper samples the color-managed screen, so each pick of the same
    * triangle comes back slightly paler.
    */
-  private sampleCanvas(event: PointerEvent): void {
-    this.readNeighborhood(event.clientX, event.clientY, (patch) => {
+  private sampleCanvasPoint(clientX: number, clientY: number): void {
+    this.readNeighborhood(clientX, clientY, (patch) => {
       const center = patch ? patchCenter(patch) : null;
       if (!center) return;
       const hex = rgbToHex(center.r, center.g, center.b);

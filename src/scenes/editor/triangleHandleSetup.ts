@@ -22,6 +22,17 @@ function editorTriangleHandleGeometry(
   };
 }
 
+function triangleHandleHitRadius(zoom: number): number {
+  const safeZoom = Math.max(zoom, 0.25);
+  const coarse = typeof document !== 'undefined' && (
+    document.body.dataset.deviceClass === 'phone'
+    || (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+  );
+  return coarse
+    ? Math.max(22, 24 / safeZoom)
+    : Math.max(8, 10 / safeZoom);
+}
+
 export function createEditorTriangleHandles(host: {
   pinnedId(): string | null;
   placed(id: string | null): PlacedObject | null;
@@ -31,7 +42,7 @@ export function createEditorTriangleHandles(host: {
 }): TriangleHandleController {
   return new TriangleHandleController({
     selected: () => editorTriangleHandleGeometry(host.placed(host.pinnedId()), host.origin()),
-    hitRadius: () => Math.max(8, 10 / Math.max(host.zoom(), 0.25)),
+    hitRadius: () => triangleHandleHitRadius(host.zoom()),
     roomBounds: () => {
       const origin = host.origin();
       return { minX: origin.x, minY: origin.y, maxX: origin.x + ROOM_PX_WIDTH, maxY: origin.y + ROOM_PX_HEIGHT };
@@ -59,7 +70,7 @@ export function createCourseTriangleHandles(host: {
   const geometry = (instanceId: string | null) => courseTriangleHandleGeometry(host.slices(), instanceId);
   return new TriangleHandleController({
     selected: () => geometry(host.pinnedTriangleId()),
-    hitRadius: () => Math.max(8, 10 / Math.max(host.zoom(), 0.25)),
+    hitRadius: () => triangleHandleHitRadius(host.zoom()),
     roomBounds: () => {
       const id = host.pinnedTriangleId();
       if (!id) return null;

@@ -599,7 +599,16 @@
       <div class="sidebar-section palette-section hidden" id="object-palette-section" data-mobile-panel="objects" data-sidebar-collapsible="true">
         <div class="section-label">Objects</div>
         <div id="triangle-panel" class="triangle-options-panel hidden">
-          <div class="section-label">Triangle</div>
+          <div class="triangle-panel-header">
+            <div class="section-label">Triangle</div>
+            <div class="triangle-panel-actions">
+              <div class="triangle-mode-toggle" role="group" aria-label="Triangle mode">
+                <button type="button" class="bar-btn bar-btn-small" data-triangle-mode="place" aria-pressed="true">Place</button>
+                <button type="button" class="bar-btn bar-btn-small" data-triangle-mode="paint" aria-pressed="false">Paint</button>
+              </div>
+              <button id="btn-triangle-delete" class="bar-btn bar-btn-small hidden" data-button-variant="danger" type="button">Delete</button>
+            </div>
+          </div>
           <div id="triangle-status" class="object-selection-description">Click empty space to place. Click a ramp to select it.</div>
           <div class="triangle-options-body">
             <div class="triangle-color-head">
@@ -610,7 +619,7 @@
                     <span>Stroke</span>
                   </label>
                   <button id="triangle-stroke-swatch" class="color-swatch" type="button" aria-label="Pick stroke color"></button>
-                  <input id="triangle-stroke-input" class="goal-input" type="text" maxlength="7" spellcheck="false" value="#2C3138" />
+                  <input id="triangle-stroke-input" class="goal-input" type="text" maxlength="7" spellcheck="false" value="#2C3138" aria-label="Stroke hex color" />
                 </div>
                 <div class="triangle-color-row">
                   <label class="goal-control-label triangle-color-label" for="triangle-background-enabled">
@@ -618,20 +627,20 @@
                     <span>Background</span>
                   </label>
                   <button id="triangle-fill-swatch" class="color-swatch" type="button" aria-label="Pick background color"></button>
-                  <input id="triangle-fill-input" class="goal-input" type="text" maxlength="7" spellcheck="false" value="#8A8F98" />
+                  <input id="triangle-fill-input" class="goal-input" type="text" maxlength="7" spellcheck="false" value="#8A8F98" aria-label="Background hex color" />
                 </div>
               </div>
               <div id="triangle-orient-picker" class="triangle-orient-picker" role="radiogroup" aria-label="Triangle orientation">
-              <button type="button" class="triangle-orient-option" data-triangle-orient="nw" aria-label="Upper-left ramp">
+              <button type="button" class="triangle-orient-option" role="radio" aria-checked="false" data-triangle-orient="nw" aria-label="Upper-left ramp">
                 <svg viewBox="0 0 22 22" aria-hidden="true"><polygon points="21,1 1,21 21,21" /></svg>
               </button>
-              <button type="button" class="triangle-orient-option" data-triangle-orient="ne" aria-label="Upper-right ramp">
+              <button type="button" class="triangle-orient-option" role="radio" aria-checked="false" data-triangle-orient="ne" aria-label="Upper-right ramp">
                 <svg viewBox="0 0 22 22" aria-hidden="true"><polygon points="1,1 21,21 1,21" /></svg>
               </button>
-              <button type="button" class="triangle-orient-option" data-triangle-orient="sw" aria-label="Lower-left ramp">
+              <button type="button" class="triangle-orient-option" role="radio" aria-checked="false" data-triangle-orient="sw" aria-label="Lower-left ramp">
                 <svg viewBox="0 0 22 22" aria-hidden="true"><polygon points="21,1 1,1 21,21" /></svg>
               </button>
-              <button type="button" class="triangle-orient-option" data-triangle-orient="se" aria-label="Lower-right ramp">
+              <button type="button" class="triangle-orient-option" role="radio" aria-checked="false" data-triangle-orient="se" aria-label="Lower-right ramp">
                 <svg viewBox="0 0 22 22" aria-hidden="true"><polygon points="1,1 21,1 1,21" /></svg>
               </button>
               </div>
@@ -643,15 +652,10 @@
               </label>
               <label class="triangle-tile-fill-row" for="triangle-slope-only-checkbox">
                 <input id="triangle-slope-only-checkbox" type="checkbox" />
-                <span>1st tile only on slope</span>
+                <span>Top-edge tile only</span>
               </label>
             </div>
           </div>
-        </div>
-        <div id="color-popover" class="color-popover hidden">
-          <canvas id="color-popover-square" width="160" height="120"></canvas>
-          <input id="color-popover-hue" class="color-popover-hue" type="range" min="0" max="360" step="1" value="0" aria-label="Hue" />
-          <button id="btn-color-eyedropper" class="bar-btn bar-btn-small" type="button">Pick pixel</button>
         </div>
         <div class="object-category-tabs">
           <button class="obj-cat-tab active" data-category="all">All</button>
@@ -1380,7 +1384,7 @@
         <div id="ball-panel" class="pressure-plate-panel hidden">
           <div class="section-label">Rolling ball</div>
           <div id="ball-status" class="goal-context-note">Basic Ball</div>
-          <div class="goal-control-row">
+          <div id="ball-graphic-row" class="goal-control-row">
             <label class="goal-control-label" for="ball-graphic-select">Graphic</label>
             <select id="ball-graphic-select" class="goal-input"></select>
           </div>
@@ -1388,6 +1392,12 @@
             <label class="goal-control-label" for="ball-weight-input">Weight</label>
             <input id="ball-weight-input" class="goal-input" type="number" min="0.25" max="8" step="0.25" value="1" />
           </div>
+          <div class="ball-weight-presets" role="group" aria-label="Ball weight presets">
+            <button type="button" class="bar-btn bar-btn-small" data-ball-weight-preset="0.5" aria-pressed="false">Light</button>
+            <button type="button" class="bar-btn bar-btn-small" data-ball-weight-preset="1" aria-pressed="true">Normal</button>
+            <button type="button" class="bar-btn bar-btn-small" data-ball-weight-preset="4" aria-pressed="false">Heavy</button>
+          </div>
+          <div class="goal-input-help">Heavier balls resist knockback and roll faster downhill.</div>
           <label class="goal-control-row npc-checkbox-row">
             <input id="ball-hurt-enemies-checkbox" type="checkbox" />
             <span>Hurts enemies</span>
@@ -3390,6 +3400,12 @@
       </div>
     </div>
   </div>
+  </div>
+
+  <div id="color-popover" class="color-popover hidden">
+    <canvas id="color-popover-square" width="160" height="120"></canvas>
+    <input id="color-popover-hue" class="color-popover-hue" type="range" min="0" max="360" step="1" value="0" aria-label="Hue" />
+    <button id="btn-color-eyedropper" class="bar-btn bar-btn-small" type="button">Pick pixel</button>
   </div>
 
   <script type="module" src="/src/main/coarseFirstEntry.ts"></script>

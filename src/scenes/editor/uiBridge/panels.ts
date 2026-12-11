@@ -8,6 +8,7 @@ import type { EditorUiElements } from './elements';
 import type { EditorInspectorState, EditorUiViewModel } from './model';
 import { inspectorWindowLabel, isInspectorWindowMinimized } from '../inspectorWindows';
 import { editorState } from '../../../config';
+import { listRollingBallGraphics } from '../../../config/rollingBall';
 import { triangleOrientId } from '../../../config/trianglePiece';
 import { TRIANGLE_LAYER_REQUIRED_TITLE } from '../triangleTileEditor';
 
@@ -101,7 +102,27 @@ export function renderInspectorPanel(
   const doc = elements.trianglePanel?.ownerDocument
     ?? elements.objectPaletteSection?.ownerDocument
     ?? elements.inspectorRoot?.ownerDocument;
-  const triangleSidebar = doc?.body.dataset.editorTriangleOptions === 'true';
+  const wasTrianglePinned = doc?.body.dataset.editorTrianglePinned === 'true';
+  const trianglePinned = state.triangleVisible && state.pinned;
+  if (doc) {
+    if (trianglePinned) {
+      doc.body.dataset.editorTrianglePinned = 'true';
+      doc.body.dataset.editorTriangleOptions = 'true';
+      if (
+        !wasTrianglePinned
+        && doc.body.dataset.deviceClass === 'phone'
+        && doc.body.dataset.mobileEditorCollapsed === 'true'
+      ) {
+        doc.body.dataset.mobileEditorCollapsed = 'false';
+      }
+    } else {
+      delete doc.body.dataset.editorTrianglePinned;
+      if (!state.triangleVisible) {
+        delete doc.body.dataset.editorTriangleOptions;
+      }
+    }
+  }
+  const triangleSidebar = doc?.body.dataset.editorTriangleOptions === 'true' || state.triangleVisible;
   elements.objectPaletteSection?.classList.toggle(
     'hidden',
     editorState.paletteMode !== 'objects' && !triangleSidebar,
@@ -178,12 +199,21 @@ export function renderInspectorPanel(
   setValue(elements.npcDefeatModeSelect, state.npcDefeatModeValue);
   setHidden(elements.ballPanel, !state.ballVisible);
   setText(elements.ballStatus, state.ballStatusText);
+  setHidden(elements.ballGraphicRow, listRollingBallGraphics().length <= 1);
   setValue(elements.ballGraphicSelect, state.ballGraphicValue);
   setDisabled(elements.ballGraphicSelect, !state.ballVisible);
   if (document.activeElement !== elements.ballWeightInput) {
     setValue(elements.ballWeightInput, state.ballWeightValue);
   }
   setDisabled(elements.ballWeightInput, !state.ballVisible);
+  const ballWeightNum = Number(state.ballWeightValue);
+  for (const button of elements.ballWeightPresetButtons) {
+    const preset = Number(button.dataset.ballWeightPreset);
+    const active = Number.isFinite(ballWeightNum) && Math.abs(ballWeightNum - preset) < 0.01;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    button.disabled = !state.ballVisible;
+  }
   for (const [checkbox, checked] of [
     [elements.ballHurtEnemiesCheckbox, state.ballHurtEnemiesChecked],
     [elements.ballHurtFriendliesCheckbox, state.ballHurtFriendliesChecked],
@@ -195,13 +225,23 @@ export function renderInspectorPanel(
     checkbox.disabled = !state.ballVisible;
   }
   setHidden(elements.trianglePanel, !state.triangleVisible);
+  setHidden(elements.triangleDeleteButton, !trianglePinned);
   setHidden(elements.triangleOrientPicker, !state.triangleVisible || state.trianglePaintMode);
-  setText(elements.triangleStatus, state.triangleStatusText);
+  const triangleStatus = doc?.body.dataset.deviceClass === 'phone'
+    ? state.triangleStatusText.replace(/\bClick\b/g, 'Tap')
+    : state.triangleStatusText;
+  setText(elements.triangleStatus, triangleStatus);
+  for (const button of elements.triangleModeButtons) {
+    const isPaint = button.dataset.triangleMode === 'paint';
+    const active = state.trianglePaintMode === isPaint;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
   const selectedOrient = triangleOrientId(state.triangleFlipX, state.triangleFlipY);
   for (const button of elements.triangleOrientButtons) {
     const selected = button.dataset.triangleOrient === selectedOrient;
     button.classList.toggle('is-selected', selected);
-    button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    button.setAttribute('aria-checked', selected ? 'true' : 'false');
   }
   if (document.activeElement !== elements.triangleFillInput) {
     setValue(elements.triangleFillInput, state.triangleFillValue);
@@ -217,16 +257,25 @@ export function renderInspectorPanel(
   if (elements.triangleStrokeEnabled) {
     elements.triangleStrokeEnabled.checked = state.triangleStrokeEnabled;
     const label = elements.triangleStrokeEnabled.closest('label');
-    if (label instanceof HTMLElement) label.title = lockTitle('stroke');
+    if (label instanceof HTMLElement) {
+      label.title = lockTitle('stroke');
+      label.classList.toggle('is-locked', state.triangleLayerLock === 'stroke');
+    }
   }
   if (elements.triangleBackgroundEnabled) {
     elements.triangleBackgroundEnabled.checked = state.triangleBackgroundEnabled;
     const label = elements.triangleBackgroundEnabled.closest('label');
-    if (label instanceof HTMLElement) label.title = lockTitle('background');
+    if (label instanceof HTMLElement) {
+      label.title = lockTitle('background');
+      label.classList.toggle('is-locked', state.triangleLayerLock === 'background');
+    }
   }
   if (elements.triangleTileFillCheckbox) elements.triangleTileFillCheckbox.checked = state.triangleTileFillChecked;
   const tileLabel = elements.triangleTileFillCheckbox?.closest('label');
-  if (tileLabel instanceof HTMLElement) tileLabel.title = lockTitle('tile');
+  if (tileLabel instanceof HTMLElement) {
+    tileLabel.title = lockTitle('tile');
+    tileLabel.classList.toggle('is-locked', state.triangleLayerLock === 'tile');
+  }
   if (elements.triangleSlopeOnlyCheckbox) {
     elements.triangleSlopeOnlyCheckbox.checked = state.triangleSlopeOnlyChecked;
     elements.triangleSlopeOnlyCheckbox.disabled = !state.triangleSlopeOnlyEnabled;

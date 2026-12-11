@@ -191,14 +191,18 @@ export interface EditorUiElements {
   npcDefeatModeSelect: HTMLSelectElement | null;
   ballPanel: HTMLElement | null;
   ballStatus: HTMLElement | null;
+  ballGraphicRow: HTMLElement | null;
   ballGraphicSelect: HTMLSelectElement | null;
   ballWeightInput: HTMLInputElement | null;
+  ballWeightPresetButtons: HTMLButtonElement[];
   ballHurtEnemiesCheckbox: HTMLInputElement | null;
   ballHurtFriendliesCheckbox: HTMLInputElement | null;
   ballHurtPlayerCheckbox: HTMLInputElement | null;
   ballPushableCheckbox: HTMLInputElement | null;
   trianglePanel: HTMLElement | null;
   triangleStatus: HTMLElement | null;
+  triangleModeButtons: HTMLButtonElement[];
+  triangleDeleteButton: HTMLButtonElement | null;
   triangleOrientPicker: HTMLElement | null;
   triangleOrientButtons: HTMLButtonElement[];
   triangleFillInput: HTMLInputElement | null;
@@ -436,14 +440,18 @@ export function lookupEditorUiElements(doc: Document): EditorUiElements {
     npcDefeatModeSelect: byId<HTMLSelectElement>(doc, 'npc-defeat-mode-select'),
     ballPanel: byId<HTMLElement>(doc, 'ball-panel'),
     ballStatus: byId<HTMLElement>(doc, 'ball-status'),
+    ballGraphicRow: byId<HTMLElement>(doc, 'ball-graphic-row'),
     ballGraphicSelect: byId<HTMLSelectElement>(doc, 'ball-graphic-select'),
     ballWeightInput: byId<HTMLInputElement>(doc, 'ball-weight-input'),
+    ballWeightPresetButtons: all<HTMLButtonElement>(doc, '[data-ball-weight-preset]'),
     ballHurtEnemiesCheckbox: byId<HTMLInputElement>(doc, 'ball-hurt-enemies-checkbox'),
     ballHurtFriendliesCheckbox: byId<HTMLInputElement>(doc, 'ball-hurt-friendlies-checkbox'),
     ballHurtPlayerCheckbox: byId<HTMLInputElement>(doc, 'ball-hurt-player-checkbox'),
     ballPushableCheckbox: byId<HTMLInputElement>(doc, 'ball-pushable-checkbox'),
     trianglePanel: byId<HTMLElement>(doc, 'triangle-panel'),
     triangleStatus: byId<HTMLElement>(doc, 'triangle-status'),
+    triangleModeButtons: all<HTMLButtonElement>(doc, '[data-triangle-mode]'),
+    triangleDeleteButton: byId<HTMLButtonElement>(doc, 'btn-triangle-delete'),
     triangleOrientPicker: byId<HTMLElement>(doc, 'triangle-orient-picker'),
     triangleOrientButtons: all<HTMLButtonElement>(doc, '[data-triangle-orient]'),
     triangleFillInput: byId<HTMLInputElement>(doc, 'triangle-fill-input'),

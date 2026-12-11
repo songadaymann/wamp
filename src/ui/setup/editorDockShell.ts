@@ -626,6 +626,8 @@ export class EditorDockShellController {
     delete this.doc.body.dataset.editorRoomSection;
     delete this.doc.body.dataset.editorSpawnPlacement;
     delete this.doc.body.dataset.editorTriangleOptions;
+    delete this.doc.body.dataset.editorTrianglePinned;
+    delete this.doc.body.dataset.editorTriangleTileFill;
     this.queueLayoutResize();
   }
 
@@ -661,7 +663,8 @@ export class EditorDockShellController {
     drawerHeader?.setAttribute('aria-hidden', 'false');
     const drawerTitle = this.doc.getElementById('editor-drawer-title');
     if (drawerTitle) drawerTitle.textContent = editorDockDrawerTitle(this.state);
-    if (this.state.triangleSidebar) this.doc.body.dataset.editorTriangleOptions = 'true';
+    const trianglePinned = this.doc.body.dataset.editorTrianglePinned === 'true';
+    if (this.state.triangleSidebar || trianglePinned) this.doc.body.dataset.editorTriangleOptions = 'true';
     else {
       delete this.doc.body.dataset.editorTriangleOptions;
       delete this.doc.body.dataset.editorTriangleTileFill;

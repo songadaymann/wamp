@@ -319,4 +319,5 @@ export interface EditorUiBridgeActions {
   onSetFocusedTriangleStrokeEnabled: (enabled: boolean) => void;
   onSetFocusedTriangleBackgroundEnabled: (enabled: boolean) => void;
   onSetTriangleOrientation: (flipX: boolean, flipY: boolean) => void;
+  onDeleteFocusedTriangle?: () => void;
 }

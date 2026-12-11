@@ -3,6 +3,7 @@ import {
   COLOR_PICK_CELL,
   COLOR_PICK_RADIUS,
   backingPixel,
+  computeColorPopoverPosition,
   paintPickReticle,
   patchCenter,
   rgbToHex,
@@ -21,7 +22,7 @@ function node(inside: Set<unknown> = new Set()) {
   return element as unknown as HTMLElement;
 }
 
-describe('triangle color popover dismiss', () => {
+describe('triangle color popover dismiss and positioning', () => {
   it('closes for clicks outside the modal and keeps clicks on the picker or its swatch', () => {
     const inside = node();
     const popover = node(new Set([inside]));
@@ -32,6 +33,32 @@ describe('triangle color popover dismiss', () => {
     expect(shouldDismissColorPopover(swatch, popover, swatch)).toBe(false);
     popover.classList.contains = () => true;
     expect(shouldDismissColorPopover(node(), popover, swatch)).toBe(false);
+  });
+
+  it('flips above the swatch when opening near the phone bottom dock and clamps horizontally', () => {
+    // Phone 390x844 with a 64px dock: swatch near bottom at y=680..724
+    const flipped = computeColorPopoverPosition(
+      { left: 260, top: 680, bottom: 724 },
+      184,
+      220,
+      390,
+      844,
+      72,
+    );
+    expect(flipped.left).toBe(390 - 184 - 8);
+    expect(flipped.top).toBe(680 - 220 - 6);
+
+    // Desktop swatch near top stays below anchor
+    const below = computeColorPopoverPosition(
+      { left: 100, top: 120, bottom: 142 },
+      184,
+      220,
+      1280,
+      800,
+      8,
+    );
+    expect(below.left).toBe(100);
+    expect(below.top).toBe(148);
   });
 });
 
