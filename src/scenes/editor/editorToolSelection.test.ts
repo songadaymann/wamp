@@ -3,6 +3,7 @@ import { editorState, updateEditorState } from '../../config';
 import { registerCustomSprite } from '../../customSprites/registry';
 import {
   applyEditorToolSelection,
+  chooseEditorTool,
   isEditorLineCurve,
   resolveEditorLineEnd,
   getEditorToolUnavailableTitle,
@@ -19,6 +20,7 @@ import {
   isShapeFillModeAvailable,
   ensureEditorToolAvailable,
 } from './editorToolSelection';
+import { EDITOR_TOOL_CHOSEN_EVENT } from './uiEvents';
 
 const originalMode = editorState.paletteMode;
 const originalObjectId = editorState.selectedObjectId;
@@ -280,6 +282,40 @@ describe('multi-state tool pips', () => {
   });
 });
 
+
+describe('chooseEditorTool dock handoff', () => {
+  it('dispatches editor-tool-chosen so the Triangle sidebar can open', () => {
+    const originalTool = editorState.activeTool;
+    const seen: string[] = [];
+    const host = globalThis as typeof globalThis & {
+      CustomEvent?: new (type: string, init?: { detail?: unknown }) => { type: string; detail?: unknown };
+      dispatchEvent?: (event: { type: string; detail?: { tool: string } }) => boolean;
+    };
+    const previousCustomEvent = host.CustomEvent;
+    const previousDispatch = host.dispatchEvent;
+    host.CustomEvent = class {
+      type: string;
+      detail?: unknown;
+      constructor(type: string, init?: { detail?: unknown }) {
+        this.type = type;
+        this.detail = init?.detail;
+      }
+    };
+    host.dispatchEvent = (event) => {
+      if (event.type === EDITOR_TOOL_CHOSEN_EVENT && event.detail?.tool) seen.push(event.detail.tool);
+      return true;
+    };
+    try {
+      chooseEditorTool('triangle');
+      expect(editorState.activeTool).toBe('triangle');
+      expect(seen).toEqual(['triangle']);
+    } finally {
+      host.CustomEvent = previousCustomEvent;
+      host.dispatchEvent = previousDispatch;
+      updateEditorState({ activeTool: originalTool });
+    }
+  });
+});
 
 describe('Smart straight Line constraints', () => {
   const original = { paletteMode: editorState.paletteMode, smartMaterial: editorState.smartMaterial, activeTool: editorState.activeTool, lineCurve: editorState.lineCurve };

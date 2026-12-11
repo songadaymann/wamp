@@ -121,7 +121,7 @@ import type { EditorCourseUiState, EditorMarkerPlacementMode, CourseWorkspaceSce
 import { EditorUiBridge } from './editor/uiBridge';
 import { drawDeadlyPitBoundary, drawEditorGrid } from './editor/grid';
 import {
-  applyEditorToolSelection,
+  chooseEditorTool,
   canRepeatSelectedEditorObject,
   isDragStampEditorTool,
 } from './editor/editorToolSelection';
@@ -338,7 +338,7 @@ export class CourseEditorScene extends Phaser.Scene implements CourseWorkspaceSc
     if (!tool) return;
     event.preventDefault();
     event.stopPropagation();
-    applyEditorToolSelection(tool);
+    chooseEditorTool(tool);
     this.updateToolUi();
   };
 
@@ -439,21 +439,21 @@ export class CourseEditorScene extends Phaser.Scene implements CourseWorkspaceSc
 
     if (event.code === 'Digit1') {
       event.preventDefault();
-      updateEditorState({ activeTool: 'pencil' });
+      chooseEditorTool('pencil');
       this.updateToolUi();
       return;
     }
 
     if (event.code === 'Digit2') {
       event.preventDefault();
-      updateEditorState({ activeTool: 'eraser' });
+      chooseEditorTool('eraser');
       this.updateToolUi();
       return;
     }
 
     if (event.code === 'Digit3') {
       event.preventDefault();
-      applyEditorToolSelection('copy');
+      chooseEditorTool('copy');
       this.updateToolUi();
       return;
     }
@@ -714,7 +714,7 @@ export class CourseEditorScene extends Phaser.Scene implements CourseWorkspaceSc
       onSetCoursePitsAreDeadly: (enabled) => this.setCoursePitsAreDeadly(enabled),
       onSetCoursePlayerHearts: (hearts) => this.setCoursePlayerHearts(hearts),
       onSelectTool: (tool) => {
-        applyEditorToolSelection(tool);
+        chooseEditorTool(tool);
         this.updateToolUi();
       },
       onClearCurrentLayer: () => {
@@ -2580,6 +2580,8 @@ export class CourseEditorScene extends Phaser.Scene implements CourseWorkspaceSc
       return;
     }
 
+    this.selectRoomById(slice.roomId);
+
     if (this.triangleTool.handlePrimary(slice, pointer.worldX, pointer.worldY)) {
       this.renderUi();
       return;
@@ -2596,7 +2598,6 @@ export class CourseEditorScene extends Phaser.Scene implements CourseWorkspaceSc
         return;
       }
     }
-    this.selectRoomById(slice.roomId);
     const localTile = courseLocalTile(pointer.worldX, pointer.worldY, slice.origin);
     if (!localTile) {
       return;

@@ -104,6 +104,8 @@ export function renderInspectorPanel(
   const doc = elements.trianglePanel?.ownerDocument
     ?? elements.objectPaletteSection?.ownerDocument
     ?? elements.inspectorRoot?.ownerDocument;
+  // Keep triangle options when a ramp is selected (object-mode / expanded-room parity),
+  // and auto-expand the phone sheet when a ramp is newly pinned.
   const wasTrianglePinned = doc?.body.dataset.editorTrianglePinned === 'true';
   const trianglePinned = state.triangleVisible && state.pinned;
   if (doc) {
@@ -121,13 +123,14 @@ export function renderInspectorPanel(
       delete doc.body.dataset.editorTrianglePinned;
       if (!state.triangleVisible) {
         delete doc.body.dataset.editorTriangleOptions;
+        delete doc.body.dataset.editorTriangleTileFill;
       }
     }
   }
-  const triangleSidebar = doc?.body.dataset.editorTriangleOptions === 'true' || state.triangleVisible;
+  const showTriangleOptions = doc?.body.dataset.editorTriangleOptions === 'true' || state.triangleVisible;
   elements.objectPaletteSection?.classList.toggle(
     'hidden',
-    editorState.paletteMode !== 'objects' && !triangleSidebar,
+    editorState.paletteMode !== 'objects' && !showTriangleOptions,
   );
   setHidden(elements.pressurePanel, !state.pressureVisible);
   setText(elements.pressureStatus, state.pressureStatusText);
