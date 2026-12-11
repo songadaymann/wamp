@@ -387,32 +387,67 @@ const DECLARATIVE_API_ROUTES: readonly WorkerRoute<Env, WorkerExecutionContext>[
 
 export default {
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
-    await scheduleRunGhostArchive(env);
+    const scheduledDate = new Date(event.scheduledTime);
+    const now = scheduledDate.toISOString();
+    const failures: unknown[] = [];
+    const runStep = async (step: string, fn: () => Promise<void>): Promise<void> => {
+      try {
+        await fn();
+      } catch (error) {
+        failures.push(error);
+        console.error(JSON.stringify({
+          event: 'scheduled-step-failed',
+          cron: event.cron,
+          step,
+          error: error instanceof Error ? error.message : String(error),
+        }));
+      }
+    };
+
+    await runStep('schedule-run-ghost-archive', async () => {
+      await scheduleRunGhostArchive(env);
+    });
     if (event.cron === WORLD_MAP_HEALTH_CRON) {
-      const result = await checkAndAlertWorldMap(env);
-      console.log(JSON.stringify({ event: 'world-map-health', ...result }));
+      await runStep('world-map-health', async () => {
+        const result = await checkAndAlertWorldMap(env);
+        console.log(JSON.stringify({ event: 'world-map-health', ...result }));
+      });
     } else {
       try {
-        const ghostCost = await checkGhostArchiveCost(env, new Date(event.scheduledTime));
+        const ghostCost = await checkGhostArchiveCost(env, scheduledDate);
         console.log(JSON.stringify({ event: 'run-ghost-archive-cost', ...ghostCost }));
       } catch {
         console.error(JSON.stringify({ event: 'run-ghost-cost-alert-failed' }));
       }
       try {
-        const weeklyEvents = await scheduleWeeklyEvents(env,new Date(event.scheduledTime).toISOString());
-        console.log(JSON.stringify({event:'weekly-events-scheduled',...weeklyEvents}));
-      } catch { console.error(JSON.stringify({event:'weekly-events-schedule-failed'})); }
+        const weeklyEvents = await scheduleWeeklyEvents(env, now);
+        console.log(JSON.stringify({ event: 'weekly-events-scheduled', ...weeklyEvents }));
+      } catch {
+        console.error(JSON.stringify({ event: 'weekly-events-schedule-failed' }));
+      }
 
-      await runHourlyMaintenance(env, new Date(event.scheduledTime));
+      await runStep('hourly-maintenance', async () => {
+        await runHourlyMaintenance(env, scheduledDate);
+      });
     }
-    const activity = await runActivityEmails(env, { now: new Date(event.scheduledTime).toISOString() });
-    console.log(JSON.stringify({ event: 'activity-email-scheduled', ...activity }));
-    const now = new Date(event.scheduledTime).toISOString();
-    const promptsSettled = await settleExpiredBuildPrompts(env,now);
-    console.log(JSON.stringify({event:'build-prompts-settled',count:promptsSettled}));
-    await ensureDailyPick(env,now);
-    const dailyNotices = await sendDailyFeatureEmail(env,now);
-    console.log(JSON.stringify({event:'daily-feature-email-scheduled',sent:dailyNotices}));
+    await runStep('activity-emails', async () => {
+      const activity = await runActivityEmails(env, { now });
+      console.log(JSON.stringify({ event: 'activity-email-scheduled', ...activity }));
+    });
+    await runStep('build-prompts-settled', async () => {
+      const promptsSettled = await settleExpiredBuildPrompts(env, now);
+      console.log(JSON.stringify({ event: 'build-prompts-settled', count: promptsSettled }));
+    });
+    await runStep('daily-pick', async () => {
+      await ensureDailyPick(env, now);
+    });
+    await runStep('daily-feature-email', async () => {
+      const dailyNotices = await sendDailyFeatureEmail(env, now);
+      console.log(JSON.stringify({ event: 'daily-feature-email-scheduled', sent: dailyNotices }));
+    });
+    if (failures.length > 0) {
+      throw new AggregateError(failures, `Scheduled cron "${event.cron}" failed in ${failures.length} step(s).`);
+    }
   },
   async fetch(request: Request, env: Env, ctx?: WorkerExecutionContext): Promise<Response> {
     const url = new URL(request.url);

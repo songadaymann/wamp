@@ -53,13 +53,14 @@ describe('direct world map alerts with durable delivery', () => {
   beforeEach(() => {
     sqlite = new DatabaseSync(':memory:');
     sqlite.exec(readFileSync(new URL('../../../../migrations/0051_world_map_health_alerts.sql', import.meta.url), 'utf8'));
+    sqlite.exec(readFileSync(new URL('../../../../migrations/0081_world_map_alert_dead_letter.sql', import.meta.url), 'utf8'));
     database = new Database(sqlite);
     env = { ASSETS: { fetch: async () => new Response('test') }, JAM_DB: database, DB: database, WORLD_MAP_HEALTH_ALERTS_ENABLED: '1', WORLD_MAP_ALERT_EMAIL: 'owner@example.test', RESEND_API_KEY: 'test-secret' };
     config = healthyConfig(); apiStatus = 200; mailStatus = 200; attempts = []; deliveries = new Map();
   });
   afterEach(() => sqlite.close());
   const check = (now = NOW) => checkAndAlertWorldMap(env, { now, fetcher });
-  const events = () => sqlite.prepare('SELECT kind, sent_at, attempts FROM world_map_health_alerts ORDER BY rowid').all() as { kind: string; sent_at: string | null; attempts: number }[];
+  const events = () => sqlite.prepare('SELECT kind, sent_at, failed_at, attempts, lease_until FROM world_map_health_alerts ORDER BY rowid').all() as { kind: string; sent_at: string | null; failed_at: string | null; attempts: number; lease_until: string | null }[];
 
   it('routes same-zone health requests through the public Worker and keeps maintenance separate', () => {
     const config = readFileSync(new URL('../../../../wrangler.jsonc', import.meta.url), 'utf8');
@@ -138,5 +139,46 @@ describe('direct world map alerts with durable delivery', () => {
     env.RESEND_API_KEY = undefined;
     expect(worldMapAlertsConfigured(env)).toBe(false);
     await expect(check()).rejects.toThrow('valid recipient and email delivery');
+  });
+  it('backs off exponentially on repeated transient 5xx failures (F335)', async () => {
+    config.available = false; mailStatus = 503;
+    await expect(check(NOW)).rejects.toThrow('HTTP 503');
+    expect(events()[0].attempts).toBe(1);
+    // Attempt 1 sets a 5m backoff: check at +4m must skip delivery instead of hammering provider.
+    await check(later(4));
+    expect(attempts).toHaveLength(1);
+    // At +6m, attempt 2 fails and sets a 10m backoff (+16m).
+    await expect(check(later(6))).rejects.toThrow('HTTP 503');
+    expect(events()[0].attempts).toBe(2);
+    await check(later(15));
+    expect(attempts).toHaveLength(2);
+    // At +17m after recovery, attempt 3 delivers cleanly.
+    mailStatus = 200;
+    await check(later(17));
+    expect(deliveries.size).toBe(1);
+  });
+  it('dead-letters permanent 4xx alerts so newer alerts still deliver without head-of-line blocking (F335)', async () => {
+    // Seed a poison older alert whose delivery permanently returns HTTP 422, followed by a valid newer alert.
+    sqlite.prepare(`INSERT INTO world_map_health_alerts (id, kind, message_json, created_at) VALUES (?, 'outage', ?, ?)`)
+      .run('poison-alert', JSON.stringify({ from: 'noreply@wamp.land', to: 'bad@example.test', subject: 'Poison', text: 'bad' }), later(-30));
+    config.available = false;
+    const selectiveFetcher: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://api.wamp.land/')) return fetcher(input, init);
+      const key = new Headers(init?.headers).get('Idempotency-Key')!;
+      if (key === 'wamp-world-map/poison-alert') {
+        attempts.push({ key, body: String(init?.body) });
+        return new Response('{"message":"invalid recipient"}', { status: 422 });
+      }
+      return fetcher(input, init);
+    };
+    await expect(checkAndAlertWorldMap(env, { now: NOW, fetcher: selectiveFetcher })).rejects.toThrow('HTTP 422');
+    const rows = events();
+    expect(rows).toHaveLength(2);
+    expect(rows[0].failed_at).toBe(NOW);
+    expect(rows[0].sent_at).toBeNull();
+    expect(rows[1].sent_at).toBe(NOW);
+    expect(deliveries.size).toBe(1);
+    expect((await loadWorldMapHealthStatus(env)).pendingAlerts).toBe(0);
   });
 });

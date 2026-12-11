@@ -99,6 +99,21 @@ describe('room insights on the actual migrated database', () => {
     await expect(resolveInsightMetadata(f.env,{...target,version:2})).rejects.toMatchObject({status:404});
     await expect(resolveInsightMetadata(f.env,{...target,contentId:'999,999'})).rejects.toMatchObject({status:404});
   });
+  it('skips insight trigger writes on unrelated display-name updates while syncing result and death updates (F343)', async () => {
+    const f = setup();
+    run(f, 'rename-only', 'p1', 2500);
+    const totalChanges = () => (f.sqlite.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+
+    const beforeRename = totalChanges();
+    f.sqlite.prepare(`UPDATE room_runs SET user_display_name = 'New Display Name' WHERE attempt_id = 'rename-only'`).run();
+    // Only the single room_runs row changed; room_insights_room_update must NOT fire DELETE+INSERT.
+    expect(totalChanges() - beforeRename).toBe(1);
+
+    const beforeDeaths = totalChanges();
+    f.sqlite.prepare(`UPDATE room_runs SET deaths = 3 WHERE attempt_id = 'rename-only'`).run();
+    expect(totalChanges() - beforeDeaths).toBeGreaterThan(1);
+    expect(await summary(f)).toMatchObject({ attempts: 1, totalDeaths: 3, completions: 1 });
+  });
 });
 
 describe('bounded death positions', () => {

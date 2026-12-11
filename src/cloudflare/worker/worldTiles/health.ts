@@ -1,4 +1,4 @@
-import { deliverEmail } from '../email/delivery';
+import { deliverEmail, EmailDeliveryHttpError } from '../email/delivery';
 import { emailConfigured } from '../email/provider';
 import { WORLD_TILE_AUTHORING_ASSET_CONTRACT_HASH } from '../../../worldTiles/assetContract';
 import type { WorldTileConfig } from '../../../worldTiles/model';
@@ -8,6 +8,8 @@ import type { D1DatabaseSession, Env } from '../core/types';
 
 export const WORLD_MAP_HEALTH_CRON = '7,22,37,52 * * * *';
 const REMINDER_MS = 24 * 60 * 60 * 1000;
+const BASE_RETRY_BACKOFF_MS = 5 * 60 * 1000;
+const MAX_RETRY_BACKOFF_MS = 4 * 60 * 60 * 1000;
 const HEALTH_URL = 'https://api.wamp.land/api/world/tiles/config';
 const DOC_URL = 'https://github.com/songadaymann/wamp/blob/main/docs/overworld-tile-pyramid.md';
 type AlertKind = 'outage' | 'reminder' | 'recovery' | 'test';
@@ -26,7 +28,18 @@ interface HealthState {
   last_event_id: string | null;
 }
 interface Message { from: string; to: string; subject: string; text: string }
-interface PendingAlert { id: string; message_json: string }
+interface PendingAlert { id: string; message_json: string; attempts: number }
+
+function isPermanentDeliveryHttpFailure(error: unknown): boolean {
+  return error instanceof EmailDeliveryHttpError
+    && error.status >= 400
+    && error.status < 500
+    && error.status !== 429;
+}
+
+function computeAlertRetryBackoffMs(attempts: number): number {
+  return Math.min(MAX_RETRY_BACKOFF_MS, BASE_RETRY_BACKOFF_MS * 2 ** Math.max(0, attempts - 1));
+}
 
 export function worldMapAlertRecipient(env: Env): string {
   return env.WORLD_MAP_ALERT_EMAIL?.trim() || env.ADMIN_REVIEW_EMAIL?.trim() || DEFAULT_ADMIN_REVIEW_EMAIL;
@@ -113,12 +126,13 @@ async function recordObservation(db: D1DatabaseSession, env: Env, observation: O
 
 async function sendPendingAlerts(db: D1DatabaseSession, env: Env, now: string, fetcher: Fetcher): Promise<number> {
   let sent = 0;
+  let deadLetterError: string | null = null;
   for (let index = 0; index < 5; index += 1) {
     const token = crypto.randomUUID();
     const leaseUntil = new Date(Date.parse(now) + 120_000).toISOString();
     const alert = await db.prepare(`UPDATE world_map_health_alerts SET lease_token = ?, lease_until = ?, attempts = attempts + 1
-      WHERE id = (SELECT id FROM world_map_health_alerts WHERE sent_at IS NULL AND (lease_until IS NULL OR lease_until <= ?)
-        ORDER BY created_at, rowid LIMIT 1) RETURNING id, message_json`).bind(token, leaseUntil, now).first<PendingAlert>();
+      WHERE id = (SELECT id FROM world_map_health_alerts WHERE sent_at IS NULL AND failed_at IS NULL AND (lease_until IS NULL OR lease_until <= ?)
+        ORDER BY created_at, rowid LIMIT 1) RETURNING id, message_json, attempts`).bind(token, leaseUntil, now).first<PendingAlert>();
     if (!alert) break;
     try {
       const id = await deliverEmail(env, JSON.parse(alert.message_json), `wamp-world-map/${alert.id}`, fetcher);
@@ -127,13 +141,23 @@ async function sendPendingAlerts(db: D1DatabaseSession, env: Env, now: string, f
       sent += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Fast-map email delivery failed.';
-      await db.batch([db.prepare(`UPDATE world_map_health_alerts SET lease_token = NULL, lease_until = NULL,
-        last_error = ? WHERE id = ? AND lease_token = ?`).bind(message.slice(0, 300), alert.id, token)]);
+      if (isPermanentDeliveryHttpFailure(error)) {
+        // Dead-letter permanent 4xx alerts so they cannot head-of-line block newer incidents (F335).
+        await db.batch([db.prepare(`UPDATE world_map_health_alerts SET failed_at = ?, lease_token = NULL, lease_until = NULL,
+          last_error = ? WHERE id = ? AND lease_token = ?`).bind(now, message.slice(0, 300), alert.id, token)]);
+        deadLetterError ??= message;
+        continue;
+      }
+      const retryUntil = new Date(Date.parse(now) + computeAlertRetryBackoffMs(Number(alert.attempts ?? 1))).toISOString();
+      await db.batch([db.prepare(`UPDATE world_map_health_alerts SET lease_token = NULL, lease_until = ?,
+        last_error = ? WHERE id = ? AND lease_token = ?`).bind(retryUntil, message.slice(0, 300), alert.id, token)]);
       throw new Error(message);
     }
   }
-  await db.batch([db.prepare('DELETE FROM world_map_health_alerts WHERE sent_at < ?')
-    .bind(new Date(Date.parse(now) - 30 * 24 * 60 * 60 * 1000).toISOString())]);
+  const cutoff = new Date(Date.parse(now) - 30 * 24 * 60 * 60 * 1000).toISOString();
+  await db.batch([db.prepare('DELETE FROM world_map_health_alerts WHERE sent_at < ? OR failed_at < ?')
+    .bind(cutoff, cutoff)]);
+  if (deadLetterError) throw new Error(deadLetterError);
   return sent;
 }
 
@@ -157,7 +181,7 @@ export async function checkAndAlertWorldMap(env: Env, options: { testId?: string
 
 export async function loadWorldMapHealthStatus(env: Env) {
   const state = await env.DB.prepare('SELECT status, last_checked_at FROM world_map_health_state WHERE id = 1').first();
-  const pending = await env.DB.prepare('SELECT COUNT(*) AS count FROM world_map_health_alerts WHERE sent_at IS NULL').first<{ count: number }>();
+  const pending = await env.DB.prepare('SELECT COUNT(*) AS count FROM world_map_health_alerts WHERE sent_at IS NULL AND failed_at IS NULL').first<{ count: number }>();
   return { enabled: env.WORLD_MAP_HEALTH_ALERTS_ENABLED === '1', emailConfigured: worldMapAlertsConfigured(env),
     recipient: worldMapAlertRecipient(env), state, pendingAlerts: pending?.count ?? 0 };
 }
