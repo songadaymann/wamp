@@ -6,6 +6,7 @@ import type { CustomBackgroundFit } from './model';
 import { animateBackgroundTexture, decodeBackground, isAnimatedBackgroundTexture, isBackgroundAnimation, observeAnimatedBackground, releaseBackgroundImage, type BackgroundDecodedImage } from './animation';
 import { getCustomBackgroundTextureLeases, holdCustomBackgroundTextureFor } from './textureLeases';
 import { addStaticCanvasTexture } from '../visuals/staticCanvasTexture';
+import { createRoomTileSprite } from '../visuals/roomTileSprite';
 
 // Cloudflare Images converts backgrounds to WebP or AVIF when the request accepts them. fetch()
 // and Phaser's loader otherwise send */* and get the original upload (one GIF background is
@@ -137,7 +138,7 @@ export function createCustomBackgroundObject(
 ): CustomBackgroundObject {
   if (layer.fit === 'tile') {
     const tile = ensureCustomBackgroundTileTexture(scene, layer);
-    const sprite = scene.add.tileSprite(x, y, width, height, tile?.key ?? layer.key);
+    const sprite = createRoomTileSprite(scene, x, y, width, height, tile?.key ?? layer.key);
     if (tile) customBackgroundTileFrames.set(sprite, tile);
     sprite.setOrigin(0, 0);
     sprite.setDepth(depth);
@@ -170,7 +171,7 @@ export function createBuiltInBackgroundObject(
   const key = ready ? layer.key : '__DEFAULT';
   const object = layer.repeat === false
     ? scene.add.image(x, y, key)
-    : scene.add.tileSprite(x, y, width, height, key);
+    : createRoomTileSprite(scene, x, y, width, height, key);
 
   object.setOrigin(0, 0);
   object.setDepth(depth);

@@ -43,6 +43,7 @@
     "scripts/repair_rating_index.ts",
     "scripts/build-player-combat-actions-atlas.mjs",
     "scripts/build_pages_worker.mjs",
+    "scripts/build_player_atlases.mjs",
     "scripts/build_tree_atlases.mjs",
     "scripts/build_audio_assets.mjs",
     "scripts/check_bundle_budget.mjs",
