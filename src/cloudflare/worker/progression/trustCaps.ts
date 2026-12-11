@@ -54,6 +54,45 @@ function pickLatestTimestamp(left: string | null, right: string | null): string 
   return Date.parse(left) >= Date.parse(right) ? left : right;
 }
 
+export interface EffectiveTrustStateInputs {
+  rawScore: number;
+  suspiciousAuditCreatedAt: string | null;
+  chatBanAuditCreatedAt: string | null;
+  activeChatBanPresent: boolean;
+  activeChatBanCreatedAt: string | null;
+  accountCreatedAt: string | null;
+  nowMs?: number;
+}
+
+export function computeEffectiveTrustState(input: EffectiveTrustStateInputs): EffectiveTrustState {
+  const nowMs = input.nowMs ?? Date.now();
+  const latestChatBanAt = pickLatestTimestamp(
+    input.chatBanAuditCreatedAt,
+    input.activeChatBanCreatedAt,
+  );
+  const suspiciousPenaltyActive = isPenaltyWindowActive(input.suspiciousAuditCreatedAt, nowMs);
+  const chatPenaltyActive =
+    input.activeChatBanPresent || isPenaltyWindowActive(latestChatBanAt, nowMs);
+  const penaltyActive = suspiciousPenaltyActive || chatPenaltyActive;
+  const rawScore = input.rawScore;
+  const accountCreatedMs = Date.parse(input.accountCreatedAt ?? '');
+  const newAccountHold = Number.isFinite(accountCreatedMs) && nowMs - accountCreatedMs < NEW_ACCOUNT_TRUST_HOLD_MS;
+  const effectiveScore = penaltyActive
+    ? 0
+    : newAccountHold ? Math.min(rawScore, NEW_ACCOUNT_MAX_TRUST_SCORE) : rawScore;
+
+  return {
+    rawScore,
+    rawTier: trustTierFromScore(rawScore),
+    effectiveScore,
+    effectiveTier: trustTierFromScore(effectiveScore),
+    penaltyActive,
+    suspiciousPenaltyActive,
+    chatPenaltyActive,
+    newAccountHold,
+  };
+}
+
 export async function loadEffectiveTrustState(
   env: Env,
   userId: string,
@@ -99,32 +138,14 @@ export async function loadEffectiveTrustState(
       .first<{ created_at: string | null }>(),
   ]);
 
-  const nowMs = Date.now();
-  const latestChatBanAt = pickLatestTimestamp(
-    chatBanAuditRow?.created_at ?? null,
-    activeChatBanRow?.created_at ?? null,
-  );
-  const suspiciousPenaltyActive = isPenaltyWindowActive(suspiciousRow?.created_at ?? null, nowMs);
-  const chatPenaltyActive =
-    activeChatBanRow !== null || isPenaltyWindowActive(latestChatBanAt, nowMs);
-  const penaltyActive = suspiciousPenaltyActive || chatPenaltyActive;
-  const rawScore = resolvedProgress.hidden_trust_score;
-  const accountCreatedMs = Date.parse(userRow?.created_at ?? '');
-  const newAccountHold = Number.isFinite(accountCreatedMs) && nowMs - accountCreatedMs < NEW_ACCOUNT_TRUST_HOLD_MS;
-  const effectiveScore = penaltyActive
-    ? 0
-    : newAccountHold ? Math.min(rawScore, NEW_ACCOUNT_MAX_TRUST_SCORE) : rawScore;
-
-  return {
-    rawScore,
-    rawTier: trustTierFromScore(rawScore),
-    effectiveScore,
-    effectiveTier: trustTierFromScore(effectiveScore),
-    penaltyActive,
-    suspiciousPenaltyActive,
-    chatPenaltyActive,
-    newAccountHold,
-  };
+  return computeEffectiveTrustState({
+    rawScore: resolvedProgress.hidden_trust_score,
+    suspiciousAuditCreatedAt: suspiciousRow?.created_at ?? null,
+    chatBanAuditCreatedAt: chatBanAuditRow?.created_at ?? null,
+    activeChatBanPresent: activeChatBanRow !== null,
+    activeChatBanCreatedAt: activeChatBanRow?.created_at ?? null,
+    accountCreatedAt: userRow?.created_at ?? null,
+  });
 }
 
 export async function loadEffectiveTrustTier(

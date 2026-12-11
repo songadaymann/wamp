@@ -122,6 +122,7 @@ let runtimePartykitParty = '';
 let authIdentityProfile: AuthIdentityProfileView | null = null;
 let authIdentityProfileLoadingUserId: string | null = null;
 let identityRefreshListenersBound = false;
+let lastDispatchedAuthSnapshotJson: string | null = null;
 const profileRepository = createProfileRepository();
 
 const FEATURED_REOWN_WALLET_IDS = [
@@ -249,7 +250,7 @@ export function getAuthDebugState(): AuthDebugState {
 }
 
 export async function refreshAuthSession(): Promise<void> {
-  await refreshSession();
+  await refreshSession({ force: true });
 }
 
 export function syncChatModerationState(viewer: ChatModerationViewer): void {
@@ -360,45 +361,63 @@ async function initializeWalletConnect(): Promise<void> {
   refreshPartykitConfiguration();
 }
 
-async function refreshSession(): Promise<void> {
-  const generation = sessionGeneration;
-  try {
-    const session = await apiRequest<AuthSessionResponse>('/api/auth/session');
-    if (generation !== sessionGeneration) return;
-    setRuntimeWalletProjectId(session.walletProjectId);
-    setRuntimePartykitConfig(session.partykitHost, session.partykitParty);
-    state = transitionAuthState(state, { type: 'session', session, preserveGuestStatus: window.location.search.includes('auth=') });
+let sessionRefreshNonce = 0;
+let inFlightSessionRefresh: { generation: number; nonce: number; promise: Promise<void> } | null = null;
 
-    if (session.authenticated) {
-      setStoredPlayerAvatarId(session.user?.selectedAvatarId ?? null);
-      syncAuthIdentityProfileFromSession(session.user);
-      void ensureAuthIdentityProfileLoaded();
-      lastCheckedDisplayName = session.user?.displayName ?? '';
-      lastDisplayNameAvailability = session.user
-        ? {
-            available: true,
-            claimedByCurrentUser: true,
-          }
-        : null;
-    } else {
+async function refreshSession(options: { force?: boolean } = {}): Promise<void> {
+  const generation = sessionGeneration;
+  if (!options.force && inFlightSessionRefresh && inFlightSessionRefresh.generation === generation) {
+    return inFlightSessionRefresh.promise;
+  }
+  const nonce = ++sessionRefreshNonce;
+  const run = (async () => {
+    try {
+      const session = await apiRequest<AuthSessionResponse>('/api/auth/session');
+      if (generation !== sessionGeneration || nonce !== sessionRefreshNonce) return;
+      setRuntimeWalletProjectId(session.walletProjectId);
+      setRuntimePartykitConfig(session.partykitHost, session.partykitParty);
+      state = transitionAuthState(state, { type: 'session', session, preserveGuestStatus: window.location.search.includes('auth=') });
+
+      if (session.authenticated) {
+        setStoredPlayerAvatarId(session.user?.selectedAvatarId ?? null);
+        syncAuthIdentityProfileFromSession(session.user);
+        void ensureAuthIdentityProfileLoaded();
+        lastCheckedDisplayName = session.user?.displayName ?? '';
+        lastDisplayNameAvailability = session.user
+          ? {
+              available: true,
+              claimedByCurrentUser: true,
+            }
+          : null;
+      } else {
+        authIdentityProfile = null;
+        authIdentityProfileLoadingUserId = null;
+        rememberBuilderTrustTier(null);
+        lastCheckedDisplayName = '';
+        lastDisplayNameAvailability = null;
+      }
+    } catch (error) {
+      if (generation !== sessionGeneration || nonce !== sessionRefreshNonce) return;
+      console.error('Failed to load auth session', error);
+      state = transitionAuthState(state, { type: 'session-failed' });
       authIdentityProfile = null;
       authIdentityProfileLoadingUserId = null;
       rememberBuilderTrustTier(null);
       lastCheckedDisplayName = '';
       lastDisplayNameAvailability = null;
     }
-  } catch (error) {
-    if (generation !== sessionGeneration) return;
-    console.error('Failed to load auth session', error);
-    state = transitionAuthState(state, { type: 'session-failed' });
-    authIdentityProfile = null;
-    authIdentityProfileLoadingUserId = null;
-    rememberBuilderTrustTier(null);
-    lastCheckedDisplayName = '';
-    lastDisplayNameAvailability = null;
-  }
 
-  renderAuthUi();
+    renderAuthUi();
+  })();
+  const entry = { generation, nonce, promise: run };
+  inFlightSessionRefresh = entry;
+  try {
+    await run;
+  } finally {
+    if (inFlightSessionRefresh === entry) {
+      inFlightSessionRefresh = null;
+    }
+  }
 }
 
 function bindIdentityRefreshListeners(): void {
@@ -590,7 +609,7 @@ async function verifyEmailCode(): Promise<void> {
     });
     hideEmailCodeEntry();
     state = transitionAuthState(state, { type: 'email-verified' });
-    await refreshSession();
+    await refreshSession({ force: true });
   } catch (error) {
     if (emailCodeStatus) emailCodeStatus.textContent = getErrorMessage(error, 'Could not verify code.');
     emailCodeInput?.focus();
@@ -714,7 +733,7 @@ async function updateDisplayName(): Promise<void> {
     state.status = getErrorMessage(error, 'Failed to update display name.');
   } finally {
     setLoading(false);
-    await refreshSession();
+    await refreshSession({ force: true });
   }
 }
 
@@ -826,7 +845,7 @@ async function authenticateWithWallet(): Promise<void> {
     window.removeEventListener('wallet-gate', changed);
     window.removeEventListener('pagehide', leaving);
     controller.abort();
-    await refreshSession();
+    await refreshSession({ force: true });
     if (failure) state.status = failure;
     setLoading(false);
   }
@@ -1121,7 +1140,12 @@ function renderAuthUi(): void {
   }
 
   document.documentElement.dataset.walletConnected = String(state.walletConnected && Boolean(state.walletAddress));
-  dispatchTypedEvent<AuthDebugState>(window, AUTH_STATE_CHANGED_EVENT, getAuthDebugState());
+  const snapshot = getAuthDebugState();
+  const serializedSnapshot = JSON.stringify(snapshot);
+  if (serializedSnapshot !== lastDispatchedAuthSnapshotJson) {
+    lastDispatchedAuthSnapshotJson = serializedSnapshot;
+    dispatchTypedEvent<AuthDebugState>(window, AUTH_STATE_CHANGED_EVENT, snapshot);
+  }
 }
 
 function renderAuthIdentity(): void {

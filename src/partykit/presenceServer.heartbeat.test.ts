@@ -16,10 +16,34 @@ describe('shard heartbeats (F035)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const peer = await harness.connect('alice');
+      await harness.advance(0);
       expect(peer.closes).toEqual([]); expect(peer.messages().some(m => m.type === 'snapshot')).toBe(true);
       expect(harness.room.storage.alarmAt).toBe(Date.now() + 60_000);
       await harness.advance(60_000); expect(harness.room.metricsRequests).toHaveLength(1);
     } finally { push.mockRestore(); warn.mockRestore(); }
+  });
+
+  it('does not block onConnect while the metrics shard fetch is still pending (F340)', async () => {
+    harness = new PresenceServerHarness({ env: { PARTYKIT_INTERNAL_TOKEN: 'internal' } });
+    let resolveMetricsFetch!: () => void;
+    const pendingFetch = new Promise<Response>((resolve) => {
+      resolveMetricsFetch = () => resolve(new Response(null, { status: 204 }));
+    });
+    const metricsFetch = vi.fn(() => pendingFetch);
+    const party = (harness.server as unknown as {
+      room: { context: { parties: { main: { get: (id: string) => { fetch: typeof metricsFetch } } } } };
+    }).room.context.parties.main;
+    const getSpy = vi.spyOn(party, 'get').mockReturnValueOnce({ fetch: metricsFetch });
+    try {
+      const peer = await harness.connect('alice');
+      expect(peer.messages().some(m => m.type === 'snapshot')).toBe(true);
+      await harness.advance(0);
+      expect(metricsFetch).toHaveBeenCalledTimes(1);
+      resolveMetricsFetch();
+      await harness.advance(0);
+    } finally {
+      getSpy.mockRestore();
+    }
   });
 
   it('refreshes online counts after hibernation and clears the final connection without a recurring timer', async () => {
@@ -50,6 +74,7 @@ describe('shard heartbeats (F035)', () => {
   it('sends at most one forced heartbeat per shard every 3 s, then reports the latest state', async () => {
     harness = new PresenceServerHarness({ env: { PARTYKIT_INTERNAL_TOKEN: 'internal' } });
     const alice = await harness.connect('alice');
+    await harness.advance(0);
     expect(harness.room.metricsRequests).toHaveLength(1); // the join
 
     for (let room = 1; room <= 5; room += 1) {

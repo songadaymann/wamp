@@ -67,8 +67,8 @@ import {
   requireCurrentSession,
   requireTrustedOriginForMutation,
 } from './request';
-import { NO_CHAT_MODERATION_VIEWER, resolveChatModerationViewer } from '../chat/moderation';
-import { getRoomClaimQuota } from '../rooms/store';
+import { NO_CHAT_MODERATION_VIEWER } from '../chat/moderation';
+import { loadSessionViewerContext } from './sessionContext';
 import { handleLogoutAll } from './logoutAll';
 import { handleWalletChallenge, handleWalletVerify } from './walletRoutes';
 import { cleanDisplayText } from '../core/displayText';
@@ -83,15 +83,14 @@ export async function handleAuthRequest(request: Request, url: URL, env: Env): P
     responseBody.partykitParty = responseBody.partykitHost
       ? resolvePublicPartykitParty(env)
       : null;
-    responseBody.chatModeration =
-      auth?.source === 'session'
-        ? await resolveChatModerationViewer(env, auth.user)
-        : NO_CHAT_MODERATION_VIEWER;
     if (auth?.source === 'session') {
-      const quota = await getRoomClaimQuota(env, auth.user.id, auth.source);
-      responseBody.roomDailyClaimLimit = quota.limit;
-      responseBody.roomClaimsUsedToday = quota.claimsUsedToday;
-      responseBody.roomClaimsRemainingToday = quota.claimsRemainingToday;
+      const context = await loadSessionViewerContext(env, auth.user);
+      responseBody.chatModeration = context.chatModeration;
+      responseBody.roomDailyClaimLimit = context.roomDailyClaimLimit;
+      responseBody.roomClaimsUsedToday = context.roomClaimsUsedToday;
+      responseBody.roomClaimsRemainingToday = context.roomClaimsRemainingToday;
+    } else {
+      responseBody.chatModeration = NO_CHAT_MODERATION_VIEWER;
     }
     return jsonResponse(request, responseBody, !auth && hasSessionCookie(request)
       ? { headers: { 'Set-Cookie': clearSessionCookie(request), 'Cache-Control': 'no-store' } }

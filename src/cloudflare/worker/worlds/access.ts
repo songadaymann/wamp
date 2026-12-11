@@ -242,12 +242,13 @@ export async function assertPrimeOnlyAuthoringRooms(env: Env, roomIds: string[])
   }
 }
 
-export async function annotateNumberedWorldRooms(
+export type NumberedWorldAnnotation = NonNullable<WorldRoomSummary['world']>;
+
+export async function loadNumberedWorldAnnotationsInBounds(
   env: Env,
-  rooms: WorldRoomSummary[],
   bounds: { minX: number; maxX: number; minY: number; maxY: number },
-): Promise<void> {
-  if (env.WORLDS_ENABLED !== '1' || rooms.length === 0) return;
+): Promise<Map<string, NumberedWorldAnnotation>> {
+  if (env.WORLDS_ENABLED !== '1') return new Map();
   const result = await env.DB.prepare(
     `SELECT c.room_id, w.id, w.number, w.approved_name, e.status
      FROM world_room_claims c
@@ -258,17 +259,36 @@ export async function annotateNumberedWorldRooms(
     room_id: string; id: string; number: number; approved_name: string | null;
     status: WorldEntitlementStatus | null;
   }>();
-  const byRoom = new Map(result.results.map((row) => [row.room_id, row]));
+  return new Map(result.results.map((row) => [
+    row.room_id,
+    {
+      id: row.id,
+      number: row.number,
+      name: row.approved_name,
+      frozen: row.status !== 'active',
+    },
+  ]));
+}
+
+export function applyNumberedWorldAnnotations(
+  rooms: WorldRoomSummary[],
+  annotationsByRoomId: ReadonlyMap<string, NumberedWorldAnnotation>,
+): void {
+  if (annotationsByRoomId.size === 0 || rooms.length === 0) return;
   for (const room of rooms) {
-    const world = byRoom.get(room.id);
+    const world = annotationsByRoomId.get(room.id);
     if (!world) continue;
-    room.world = {
-      id: world.id,
-      number: world.number,
-      name: world.approved_name,
-      frozen: world.status !== 'active',
-    };
+    room.world = world;
   }
+}
+
+export async function annotateNumberedWorldRooms(
+  env: Env,
+  rooms: WorldRoomSummary[],
+  bounds: { minX: number; maxX: number; minY: number; maxY: number },
+): Promise<void> {
+  if (env.WORLDS_ENABLED !== '1' || rooms.length === 0) return;
+  applyNumberedWorldAnnotations(rooms, await loadNumberedWorldAnnotationsInBounds(env, bounds));
 }
 
 export function prepareWorldRoomClaimStatement(

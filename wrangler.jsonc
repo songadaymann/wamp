@@ -2,6 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "everybodys-platformer",
   "main": "src/cloudflare/worker.ts",
+  "placement": { "mode": "smart" },
   "keep_vars": true,
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@wamp.land"] }],
   "services": [{ "binding": "MAP_SCREENSHOTS", "service": "everybodys-platformer-map-screenshots", "entrypoint": "MapScreenshotAdmin" }],
@@ -83,6 +84,7 @@
     "safety": {
       "services": [{ "binding": "MAP_SCREENSHOTS", "service": "everybodys-platformer-safety-map-screenshots", "entrypoint": "MapScreenshotAdmin" }],
       "name": "everybodys-platformer-safety",
+      "placement": { "mode": "smart" },
       "preview_urls": true,
       "durable_objects": { "bindings": [{ "name": "PRESENCE_ROOMS", "class_name": "PresenceDurableObject" }] },
       "vars": {

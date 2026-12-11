@@ -313,7 +313,7 @@ export default class PresenceServer implements Party.Server {
     }
 
     this.broadcastPopulations();
-    await this.heartbeat.changed().catch((error) => { console.warn('Presence metrics unavailable.', error); });
+    this.reportShardChange();
   }
 
   onMessage(message: string, sender: Party.Connection<ConnectionPresenceState>): void {

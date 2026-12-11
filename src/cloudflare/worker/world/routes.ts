@@ -28,7 +28,11 @@ import {
   loadUnavailableRoomIdsForClaim,
   loadWorldRoomSummariesInBounds,
 } from '../rooms/store';
-import { annotateNumberedWorldRooms } from '../worlds/access';
+import {
+  annotateNumberedWorldRooms,
+  applyNumberedWorldAnnotations,
+  loadNumberedWorldAnnotationsInBounds,
+} from '../worlds/access';
 
 export async function handleWorldRequest(
   request: Request,
@@ -140,17 +144,17 @@ export async function handleWorldChunkSummariesRequest(
   const minY = roomBounds.minY - 1;
   const maxY = roomBounds.maxY + 1;
   const expandedRoomsEnabled = isExpandedRoomsEnabled(env);
-  const [summaries, memberships] = await timing.measure('d1', () => Promise.all([
+  const [summaries, memberships, worldAnnotations] = await timing.measure('d1', () => Promise.all([
     loadWorldRoomSummariesInBounds(env, minX, maxX, minY, maxY),
     expandedRoomsEnabled
       ? loadPublishedExpandedRoomMembershipsInBounds(env, minX, maxX, minY, maxY)
       : loadPublishedCourseMembershipsInBounds(env, minX, maxX, minY, maxY),
+    loadNumberedWorldAnnotationsInBounds(env, { minX, maxX, minY, maxY }),
   ]));
   const compactWindow = timing.measureSync('summaries', () => computeCompactWorldChunkWindow(summaries, chunkBounds));
-  await timing.measure('worlds', () => annotateNumberedWorldRooms(
-    env,
+  timing.measureSync('worlds', () => applyNumberedWorldAnnotations(
     compactWindow.chunks.flatMap((chunk) => chunk.rooms),
-    { minX, maxX, minY, maxY },
+    worldAnnotations,
   ));
   for (const chunk of compactWindow.chunks) {
     if (expandedRoomsEnabled) applyExpandedRoomMemberships(chunk.rooms, memberships as ExpandedRoomCellMembership[]);

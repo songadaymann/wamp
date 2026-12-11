@@ -100,6 +100,66 @@ describe('compact room reads', () => {
       canRevert: false,
     });
   });
+
+  it('never selects draft_json when loading published current-preview snapshot batches (F346-A)', async () => {
+    const published = createDefaultRoomSnapshot('0,0', { x: 0, y: 0 });
+    published.title = 'Published Room';
+    const unpublished = createDefaultRoomSnapshot('1,0', { x: 1, y: 0 });
+    unpublished.title = 'Draft Only Room';
+    const seenSql: string[] = [];
+
+    const env = {
+      DB: {
+        prepare(sql: string) {
+          seenSql.push(sql);
+          const stmt = {
+            sql,
+            bind() { return stmt; },
+          };
+          return stmt as unknown as D1PreparedStatement;
+        },
+        async batch(statements: Array<{ sql?: string }>) {
+          return statements.map((stmt) => {
+            if (stmt.sql?.includes('has_published')) {
+              return {
+                results: [
+                  { id: '0,0', x: 0, y: 0, draft_json: JSON.stringify(published), has_published: 1 },
+                  { id: '1,0', x: 1, y: 0, draft_json: JSON.stringify(unpublished), has_published: 0 },
+                ],
+              };
+            }
+            return {
+              results: [{ id: '0,0', x: 0, y: 0, published_json: JSON.stringify(published) }],
+            };
+          });
+        },
+      } as unknown as D1Database,
+    } as Env;
+
+    const publishedOnly = await loadRoomSnapshotsByReferences(env, [
+      { kind: 'current_preview', roomId: '0,0', state: 'published' },
+    ]);
+    expect(publishedOnly.snapshots).toHaveLength(1);
+    expect(publishedOnly.snapshots[0].snapshot.title).toBe('Published Room');
+    expect(seenSql).toHaveLength(1);
+    expect(seenSql[0]).not.toContain('draft_json');
+
+    // Mixed batch requesting both published and claimed_unpublished for 0,0 plus unpublished 1,0:
+    // 0,0 published resolves, 0,0 claimed_unpublished is rejected (has_published === 1), 1,0 resolves.
+    seenSql.length = 0;
+    const mixed = await loadRoomSnapshotsByReferences(env, [
+      { kind: 'current_preview', roomId: '0,0', state: 'published' },
+      { kind: 'current_preview', roomId: '0,0', state: 'claimed_unpublished' },
+      { kind: 'current_preview', roomId: '1,0', state: 'claimed_unpublished' },
+    ]);
+    expect(mixed.snapshots.map((entry) => [entry.reference.roomId, entry.snapshot.title])).toEqual([
+      ['0,0', 'Published Room'],
+      ['1,0', 'Draft Only Room'],
+    ]);
+    expect(mixed.missing).toEqual([
+      { kind: 'current_preview', roomId: '0,0', state: 'claimed_unpublished' },
+    ]);
+  });
 });
 
 function createCompactSummaryEnv(options: { publishedVersion: number | null }): Env {

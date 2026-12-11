@@ -49,6 +49,7 @@ import {
   getDailyRoomClaimLimitForUser,
 } from './guardrails';
 import { assertOthersRoomEditsOpen, isEditOfOthersRoom } from './othersRoomEdits';
+import { buildSplitCurrentPreviewStatements, resolveSplitCurrentPreviewSnapshots } from './snapshotReferences';
 import { assertRoomVersionNotRedacted, HIDDEN_VERSION_TITLE, hiddenVersionSnapshot } from './versionRedaction';
 import {
   applyWorldRoomPermissions,
@@ -413,11 +414,14 @@ export async function loadRoomSnapshotsByReferences(
   const versionStatements = chunkArray(versionReferences, 40).map((chunk) => env.DB.prepare(
     `SELECT room_id, version, snapshot_json, redacted_at FROM room_versions WHERE (room_id, version) IN (${chunk.map(() => '(?, ?)').join(', ')})`,
   ).bind(...chunk.flatMap((reference) => [reference.roomId, reference.version])));
-  const currentStatements = chunkArray(currentReferences, 60).map((chunk) => env.DB.prepare(
-    `SELECT id, x, y, draft_json, published_json FROM rooms WHERE id IN (${chunk.map(() => '?').join(', ')})`,
-  ).bind(...chunk.map((reference) => reference.roomId)));
-  const results = versionStatements.length + currentStatements.length > 0
-    ? await env.DB.batch<{ results: Record<string, unknown>[] }>([...versionStatements, ...currentStatements])
+  const currentSplit = buildSplitCurrentPreviewStatements(env, currentReferences);
+  const allStatements = [
+    ...versionStatements,
+    ...currentSplit.publishedStatements,
+    ...currentSplit.unpublishedStatements,
+  ];
+  const results = allStatements.length > 0
+    ? await env.DB.batch<{ results: Record<string, unknown>[] }>(allStatements)
     : [];
   const snapshotsByKey = new Map<string, RoomSnapshot>();
 
@@ -431,20 +435,16 @@ export async function loadRoomSnapshotsByReferences(
     }
   }
 
-  const currentRows = results.slice(versionStatements.length).flatMap((result) => result?.results ?? []);
-  for (const reference of currentReferences) {
-    const row = currentRows.find((candidate) => String(candidate.id) === reference.roomId);
-    if (!row) continue;
-    if (reference.state === 'claimed_unpublished' && typeof row.published_json === 'string') continue;
-    const raw = reference.state === 'claimed_unpublished' ? row.draft_json : row.published_json;
-    if (typeof raw !== 'string') continue;
-    const snapshot = parseStoredSnapshot(raw, 'current preview room');
-    if (reference.coordinates && (
-      snapshot.coordinates.x !== reference.coordinates.x || snapshot.coordinates.y !== reference.coordinates.y
-    )) continue;
-    if (reference.updatedAt && snapshot.updatedAt !== reference.updatedAt) continue;
-    snapshotsByKey.set(snapshotReferenceKey(reference), snapshot);
-  }
+  const publishedOffset = versionStatements.length;
+  const unpublishedOffset = publishedOffset + currentSplit.publishedStatements.length;
+  resolveSplitCurrentPreviewSnapshots({
+    split: currentSplit,
+    publishedResults: results.slice(publishedOffset, unpublishedOffset),
+    unpublishedResults: results.slice(unpublishedOffset),
+    parseStoredSnapshot,
+    snapshotReferenceKey,
+    snapshotsByKey,
+  });
 
   return {
     snapshots: uniqueReferences.flatMap((reference) => {
