@@ -3,6 +3,7 @@ import { getActiveWorldId, WORLD_CONTEXT_CHANGED_EVENT } from '../worlds/clientC
 
 // Mirrors PENDING_ROOM_WALLET_KEY in ../mint/pendingRoomWallet so pendingRoomWallet stays out of the boot chunk.
 const PENDING_ROOM_WALLET_KEY = 'wamp:pending-room-wallet:v1';
+const PENDING_ROOM_WALLET_UPDATED_EVENT = 'wamp:pending-room-wallet-updated';
 
 function hasStoredPendingWallet(): boolean {
   try {
@@ -19,19 +20,13 @@ export function installPendingRoomWalletRecovery(): () => void {
   let loadedNotify: (() => void) | null = null;
   let loadedCancel: (() => void) | null = null;
   let loadStarted = false;
+  let notifyPendingAfterLoad = false;
 
-  const ensureLoadedAndNotify = () => {
+  const startLoad = (notifyAfterLoad: boolean) => {
     if (destroyed) return;
+    if (notifyAfterLoad) notifyPendingAfterLoad = true;
     if (loadedNotify) {
-      loadedNotify();
-      return;
-    }
-    if (
-      document.visibilityState !== 'visible'
-      || document.documentElement.dataset.wallet !== 'yes'
-      || getActiveWorldId()
-      || !hasStoredPendingWallet()
-    ) {
+      if (notifyAfterLoad) loadedNotify();
       return;
     }
     if (loadStarted) return;
@@ -57,7 +52,10 @@ export function installPendingRoomWalletRecovery(): () => void {
         });
         loadedNotify = () => { void lifecycle.notify(); };
         loadedCancel = () => lifecycle.cancel();
-        loadedNotify();
+        if (notifyPendingAfterLoad) {
+          notifyPendingAfterLoad = false;
+          loadedNotify();
+        }
       })
       .catch((error: unknown) => {
         loadStarted = false;
@@ -65,10 +63,33 @@ export function installPendingRoomWalletRecovery(): () => void {
       });
   };
 
+  const ensureLoadedAndNotify = () => {
+    if (destroyed) return;
+    if (loadedNotify) {
+      loadedNotify();
+      return;
+    }
+    if (
+      document.visibilityState !== 'visible'
+      || document.documentElement.dataset.wallet !== 'yes'
+      || getActiveWorldId()
+      || !hasStoredPendingWallet()
+    ) {
+      return;
+    }
+    startLoad(true);
+  };
+
+  const warmForPendingUpdate = () => {
+    if (destroyed || document.documentElement.dataset.wallet !== 'yes') return;
+    startLoad(false);
+  };
+
   const storage = (event: StorageEvent) => { if (event.key === PENDING_ROOM_WALLET_KEY) ensureLoadedAndNotify(); };
   const cancel = () => { loadedCancel?.(); };
   const events = ['focus', AUTH_STATE_CHANGED_EVENT, WORLD_CONTEXT_CHANGED_EVENT, 'wallet-gate'];
   for (const event of events) window.addEventListener(event, ensureLoadedAndNotify);
+  window.addEventListener(PENDING_ROOM_WALLET_UPDATED_EVENT, warmForPendingUpdate);
   document.addEventListener('visibilitychange', ensureLoadedAndNotify);
   window.addEventListener('storage', storage);
   window.addEventListener('pagehide', cancel);
@@ -77,6 +98,7 @@ export function installPendingRoomWalletRecovery(): () => void {
     destroyed = true;
     cancel();
     for (const event of events) window.removeEventListener(event, ensureLoadedAndNotify);
+    window.removeEventListener(PENDING_ROOM_WALLET_UPDATED_EVENT, warmForPendingUpdate);
     document.removeEventListener('visibilitychange', ensureLoadedAndNotify);
     window.removeEventListener('storage', storage);
     window.removeEventListener('pagehide', cancel);
