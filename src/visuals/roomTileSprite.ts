@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { isAnimatedBackgroundTexture } from '../backgrounds/animation';
+import { getAnimatedBackgroundRevision } from '../backgrounds/animation';
 
 interface SharedTileEntry {
   canvas: HTMLCanvasElement;
@@ -8,7 +8,7 @@ interface SharedTileEntry {
   width: number;
   height: number;
   sourceImage: unknown;
-  lastUploadedFrame: number;
+  lastUploadedRevision: number;
   refCount: number;
 }
 
@@ -59,7 +59,7 @@ function drawFrameToEntry(
   potWidth: number,
   potHeight: number,
   renderer: Phaser.Renderer.WebGL.WebGLRenderer,
-  currentFrame: number,
+  animatedRevision: number,
 ): void {
   const { canvas } = entry;
   if (canvas.width !== potWidth || canvas.height !== potHeight) {
@@ -86,7 +86,7 @@ function drawFrameToEntry(
   entry.width = potWidth;
   entry.height = potHeight;
   entry.sourceImage = frame.source.image;
-  entry.lastUploadedFrame = currentFrame;
+  entry.lastUploadedRevision = animatedRevision;
 }
 
 function releaseSharedEntry(
@@ -163,15 +163,20 @@ export class RoomTileSprite extends BaseTileSprite {
     const frame = internal.displayFrame;
     const displayTexture = internal.displayTexture;
     if (!frame || !displayTexture || frame.source.isRenderTexture || frame.source.isGLTexture) {
+      if (this.sharedTileKey) {
+        releaseSharedEntry(this.sharedTileRenderer, this.sharedTileKey);
+        this.sharedTileKey = null;
+        this.sharedTileRenderer = null;
+        internal.fillPattern = null;
+      }
+      this.updateCanvas();
       internal.dirty = false;
       return;
     }
 
     const poolKey = `${displayTexture.key}:${String(frame.name)}`;
     const pool = getSharedTilePool(renderer, this.scene?.sys?.game);
-    const currentFrame = typeof this.scene?.sys?.game?.getFrame === 'function'
-      ? this.scene.sys.game.getFrame()
-      : -1;
+    const animatedRevision = getAnimatedBackgroundRevision(displayTexture);
 
     if (this.sharedTileKey && (this.sharedTileKey !== poolKey || this.sharedTileRenderer !== renderer)) {
       releaseSharedEntry(this.sharedTileRenderer, this.sharedTileKey);
@@ -189,9 +194,9 @@ export class RoomTileSprite extends BaseTileSprite {
       holder.width = 0;
       holder.height = 0;
       holder.sourceImage = null;
-      holder.lastUploadedFrame = -2;
+      holder.lastUploadedRevision = -1;
       holder.refCount = 1;
-      drawFrameToEntry(holder, frame, internal.potWidth, internal.potHeight, renderer, currentFrame);
+      drawFrameToEntry(holder, frame, internal.potWidth, internal.potHeight, renderer, animatedRevision);
       pool.set(poolKey, holder);
       entry = holder;
     } else {
@@ -201,10 +206,9 @@ export class RoomTileSprite extends BaseTileSprite {
       const sourceChanged = entry.sourceImage !== frame.source.image
         || entry.width !== internal.potWidth
         || entry.height !== internal.potHeight;
-      const animatedRefresh = isAnimatedBackgroundTexture(displayTexture)
-        && (currentFrame < 0 || entry.lastUploadedFrame !== currentFrame);
+      const animatedRefresh = animatedRevision > 0 && entry.lastUploadedRevision !== animatedRevision;
       if (sourceChanged || animatedRefresh) {
-        drawFrameToEntry(entry, frame, internal.potWidth, internal.potHeight, renderer, currentFrame);
+        drawFrameToEntry(entry, frame, internal.potWidth, internal.potHeight, renderer, animatedRevision);
       }
     }
 

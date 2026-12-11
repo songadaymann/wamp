@@ -579,7 +579,7 @@ describe('world streaming prepared-room activation', () => {
     let batchCount = 0;
     const customTilePreparation = {
       runNextBatch: vi.fn((maxTiles: number) => {
-        expect(maxTiles).toBe(4);
+        expect(maxTiles).toBe(128);
         batchCount += 1;
         return batchCount === 2;
       }),

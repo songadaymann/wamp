@@ -397,7 +397,7 @@ def _pack_trimmed_atlas(
     out_frames = {}
     for it in items:
         px, py = placements[it["name"]]
-        packed.paste(it["image"], (px, py), it["image"])
+        packed.paste(it["image"], (px, py))
         out_frames[it["name"]] = {
             "frame": {"x": px, "y": py, "w": it["trim"]["w"], "h": it["trim"]["h"]},
             "rotated": False,

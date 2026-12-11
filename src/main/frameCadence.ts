@@ -175,12 +175,26 @@ export function installFrameCadencePacing(
         blockingModalOpen = next;
       })
     : null;
+  const authMenu = canWatchModals && typeof doc.getElementById === 'function'
+    ? doc.getElementById('auth-panel')
+    : null;
+  let authMenuOpen = Boolean(authMenu?.classList.contains('menu-open'));
+  let authMenuObserver: MutationObserver | null = null;
+  if (authMenu && canWatchModals) {
+    authMenuObserver = new MutationObserver(() => {
+      const next = authMenu.classList.contains('menu-open');
+      if (authMenuOpen && !next) gate.resetPacing();
+      authMenuOpen = next;
+    });
+    authMenuObserver.observe(authMenu, { attributes: true, attributeFilter: ['class', 'aria-hidden'] });
+  }
   const reset = () => gate.reset();
   doc.addEventListener('visibilitychange', reset);
   return () => {
     unsubscribe();
     unsubscribePerformance();
     stopWatchingModals?.();
+    authMenuObserver?.disconnect();
     doc.removeEventListener('visibilitychange', reset);
     if (scheduler.start === start) scheduler.start = originalStart;
     if (scheduler.callback === currentWrappedCallback) scheduler.callback = currentRawCallback;

@@ -92,14 +92,14 @@ vi.mock('phaser', () => ({
   },
 }));
 
-const animatedTextures = new WeakSet<object>();
+const animatedRevisions = new WeakMap<object, number>();
 vi.mock('../backgrounds/animation', () => ({
-  isAnimatedBackgroundTexture: (texture: object) => animatedTextures.has(texture),
+  getAnimatedBackgroundRevision: (texture: object) => animatedRevisions.get(texture) ?? 0,
 }));
 
 import { createRoomTileSprite, RoomTileSprite } from './roomTileSprite';
 
-function createMockWebglScene(frameNumber = { current: 1 }) {
+function createMockWebglScene() {
   let textureId = 0;
   const deletedTextures: unknown[] = [];
   const canvasToTexture = vi.fn((_canvas: unknown, existing?: unknown) => existing ?? { id: ++textureId });
@@ -130,7 +130,6 @@ function createMockWebglScene(frameNumber = { current: 1 }) {
     sys: {
       renderer,
       game: {
-        getFrame: () => frameNumber.current,
         events: { once: vi.fn() },
       },
       textures: {
@@ -175,18 +174,17 @@ describe('RoomTileSprite shared WebGL fillPattern pool (F353)', () => {
     expect(deleteTexture).toHaveBeenCalledTimes(1);
   });
 
-  it('re-uploads animated tiled backgrounds at most once per game frame across multiple rooms', () => {
-    const frameNumber = { current: 10 };
-    const { scene, registerTexture, canvasToTexture } = createMockWebglScene(frameNumber);
+  it('re-uploads animated tiled backgrounds once per animation revision even within the same game frame', () => {
+    const { scene, registerTexture, canvasToTexture } = createMockWebglScene();
     const animTex = registerTexture('bg-custom-anim', 256, 256);
-    animatedTextures.add(animTex);
+    animatedRevisions.set(animTex, 1);
 
     const a = createRoomTileSprite(scene as never, 0, 0, 640, 352, 'bg-custom-anim') as unknown as InstanceType<typeof MockTileSprite>;
     const b = createRoomTileSprite(scene as never, 640, 0, 640, 352, 'bg-custom-anim') as unknown as InstanceType<typeof MockTileSprite>;
     expect(canvasToTexture).toHaveBeenCalledTimes(1);
 
-    // Next frame: both sprites call setTexture() in animation.ts, but GPU upload happens only once.
-    frameNumber.current = 11;
+    // Same game step POST_STEP bumps revision: both sprites call setTexture(), GPU upload happens once.
+    animatedRevisions.set(animTex, 2);
     a.setTexture('bg-custom-anim');
     b.setTexture('bg-custom-anim');
     expect(canvasToTexture).toHaveBeenCalledTimes(2);

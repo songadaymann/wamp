@@ -15,30 +15,28 @@ type RgbaTuple = readonly [number, number, number, number];
 
 const hexColorCache = new Map<string, RgbaTuple | null>();
 
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
 function parseHexRgba(color: string): RgbaTuple | null {
   const cached = hexColorCache.get(color);
   if (cached !== undefined) return cached;
 
   const trimmed = color.trim();
   let parsed: RgbaTuple | null = null;
-  if (trimmed.startsWith('#')) {
+  if (HEX_COLOR_PATTERN.test(trimmed)) {
     const hex = trimmed.slice(1);
     if (hex.length === 3 || hex.length === 4) {
       const r = Number.parseInt(hex[0] + hex[0], 16);
       const g = Number.parseInt(hex[1] + hex[1], 16);
       const b = Number.parseInt(hex[2] + hex[2], 16);
       const a = hex.length === 4 ? Number.parseInt(hex[3] + hex[3], 16) : 255;
-      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b) && !Number.isNaN(a)) {
-        parsed = [r, g, b, a];
-      }
-    } else if (hex.length === 6 || hex.length === 8) {
+      parsed = [r, g, b, a];
+    } else {
       const r = Number.parseInt(hex.slice(0, 2), 16);
       const g = Number.parseInt(hex.slice(2, 4), 16);
       const b = Number.parseInt(hex.slice(4, 6), 16);
       const a = hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) : 255;
-      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b) && !Number.isNaN(a)) {
-        parsed = [r, g, b, a];
-      }
+      parsed = [r, g, b, a];
     }
   }
   hexColorCache.set(color, parsed);
@@ -158,6 +156,7 @@ export function drawCustomRoomTileRangeToImageData(
     return true;
   }
 
+  const staged: Array<{ imageData: ImageData; dx: number; dy: number }> = [];
   for (let index = firstIndex; index < lastIndex; index += 1) {
     const imageData = context.createImageData(TILE_SIZE, TILE_SIZE);
     if (!writeTilePixelsToBuffer(imageData.data, TILE_SIZE, tiles[index], 0, 0)) {
@@ -165,6 +164,9 @@ export function drawCustomRoomTileRangeToImageData(
     }
     const dx = (index % CUSTOM_ROOM_TILE_ATLAS_COLUMNS) * TILE_SIZE;
     const dy = Math.floor(index / CUSTOM_ROOM_TILE_ATLAS_COLUMNS) * TILE_SIZE;
+    staged.push({ imageData, dx, dy });
+  }
+  for (const { imageData, dx, dy } of staged) {
     context.putImageData(imageData, dx, dy);
   }
   return true;

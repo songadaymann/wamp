@@ -125,10 +125,18 @@ const animatedTextures = new WeakMap<
   Phaser.Textures.Texture,
   Set<BackgroundObject>
 >();
+const animatedTextureRevisions = new WeakMap<
+  Phaser.Textures.Texture,
+  number
+>();
 
 export const isAnimatedBackgroundTexture = (
   texture: Phaser.Textures.Texture,
 ): boolean => animatedTextures.has(texture);
+
+export const getAnimatedBackgroundRevision = (
+  texture: Phaser.Textures.Texture,
+): number => animatedTextureRevisions.get(texture) ?? 0;
 
 export function observeAnimatedBackground(
   object: BackgroundObject,
@@ -147,6 +155,7 @@ export function animateBackgroundTexture(
 ): void {
   const objects = new Set<BackgroundObject>();
   animatedTextures.set(texture, objects);
+  animatedTextureRevisions.set(texture, 1);
   let elapsed = 0,
     current = 0;
   const update = (_time: number, delta: number) => {
@@ -178,6 +187,10 @@ export function animateBackgroundTexture(
     texture.context.clearRect(0, 0, animation.width, animation.height);
     texture.context.drawImage(animation.frames[current], 0, 0);
     texture.refresh();
+    animatedTextureRevisions.set(
+      texture,
+      (animatedTextureRevisions.get(texture) ?? 1) + 1,
+    );
     // TileSprite owns a separate repeating texture. Its public texture setter
     // rebuilds that pattern; marking it dirty only redraws the old pattern.
     for (const object of objects)
@@ -189,6 +202,7 @@ export function animateBackgroundTexture(
     scene.textures.off(`removetexture-${texture.key}`, cleanup);
     objects.clear();
     animatedTextures.delete(texture);
+    animatedTextureRevisions.delete(texture);
     animation.close();
   };
   scene.game.events.on("poststep", update);
