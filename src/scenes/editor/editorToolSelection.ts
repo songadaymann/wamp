@@ -12,6 +12,7 @@ import {
 } from '../../config';
 import { getCustomSpriteDefinitionByObjectId } from '../../customSprites/registry';
 import { requestTriangleDeselect } from './triangleSelectionRelease';
+import { EDITOR_TOOL_CHOSEN_EVENT, type EditorToolChosenDetail } from './uiEvents';
 
 export function canRepeatSelectedEditorObject(): boolean {
   const customSprite = getCustomSpriteDefinitionByObjectId(editorState.selectedObjectId);
@@ -240,6 +241,15 @@ export function applyEditorToolSelection(tool: ToolName): void {
     activeTool: tool,
     ...(tool === 'triangle' ? { trianglePaintMode: false } : {}),
   });
+}
+
+/** Apply a tool and open matching dock sidebars (Triangle, etc.) via `editor-tool-chosen`. */
+export function chooseEditorTool(tool: ToolName): void {
+  applyEditorToolSelection(tool);
+  const win = globalThis as Window & typeof globalThis;
+  win.dispatchEvent?.(new CustomEvent<EditorToolChosenDetail>(EDITOR_TOOL_CHOSEN_EVENT, {
+    detail: { tool: editorState.activeTool },
+  }));
 }
 
 export function toggleEditorShapeOutline(tool: 'rect' | 'ellipse'): void {

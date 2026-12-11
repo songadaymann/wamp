@@ -101,10 +101,20 @@ export function renderInspectorPanel(
   const doc = elements.trianglePanel?.ownerDocument
     ?? elements.objectPaletteSection?.ownerDocument
     ?? elements.inspectorRoot?.ownerDocument;
+  // Keep triangle options layout when a ramp is selected even if the Triangle dock
+  // sidebar was not opened yet (object-mode pick, expanded-room parity).
   const triangleSidebar = doc?.body.dataset.editorTriangleOptions === 'true';
+  const showTriangleOptions = state.triangleVisible || triangleSidebar;
+  if (doc) {
+    if (showTriangleOptions) doc.body.dataset.editorTriangleOptions = 'true';
+    else {
+      delete doc.body.dataset.editorTriangleOptions;
+      delete doc.body.dataset.editorTriangleTileFill;
+    }
+  }
   elements.objectPaletteSection?.classList.toggle(
     'hidden',
-    editorState.paletteMode !== 'objects' && !triangleSidebar,
+    editorState.paletteMode !== 'objects' && !showTriangleOptions,
   );
   setHidden(elements.pressurePanel, !state.pressureVisible);
   setText(elements.pressureStatus, state.pressureStatusText);

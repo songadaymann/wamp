@@ -15,6 +15,13 @@
     --editor-shell-top-height: 132px;
     --editor-shell-dock-height: 120px;
     --editor-shell-bottom-height: 36px;
+    /* Activity bell (44) + gap (8) + menu (36) + breathing room (8). */
+    --editor-shell-auth-clearance: 96px;
+  }
+
+  body[data-editor-dock-shell='true']:not(:has(#btn-activity-open:not(.hidden))) {
+    /* Menu only when the notification bell is hidden. */
+    --editor-shell-auth-clearance: 52px;
   }
 
   body[data-editor-dock-shell='true'] #app {
@@ -97,7 +104,7 @@
     align-items: center;
     gap: 9px;
     min-width: 0;
-    padding: 10px calc(16px + var(--safe-right, 0px)) 10px 16px;
+    padding: 10px calc(16px + var(--safe-right, 0px) + var(--editor-shell-auth-clearance)) 10px 16px;
     border-bottom: 2px solid var(--editor-retro-cream);
     background: #0b0b0b;
     color: var(--editor-retro-cream);
@@ -1424,7 +1431,7 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: 52px minmax(0, 1fr);
       gap: 8px 12px;
-      padding-right: calc(16px + var(--safe-right, 0px));
+      padding-right: calc(16px + var(--safe-right, 0px) + var(--editor-shell-auth-clearance));
     }
 
     body[data-editor-dock-shell='true'] .editor-shell-title-slot {
@@ -1484,7 +1491,7 @@
     }
 
     body[data-editor-dock-shell='true'] .editor-shell-top {
-      padding-right: calc(16px + var(--safe-right, 0px));
+      padding-right: calc(16px + var(--safe-right, 0px) + var(--editor-shell-auth-clearance));
       padding-left: 10px;
     }
 
