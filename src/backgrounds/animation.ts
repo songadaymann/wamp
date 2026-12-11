@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import { getDevicePerformanceMode } from "../performance/devicePerformanceMode";
 import { prefersReducedMotion } from "../ui/reducedMotion";
 import { parseWebpAnimation, standaloneWebpFrame } from "./webp";
 
@@ -166,8 +167,10 @@ export function animateBackgroundTexture(
         }),
     );
     if (!visible || document.hidden) return;
-    if (!prefersReducedMotion()) elapsed += Math.max(0, delta);
-    const next = prefersReducedMotion()
+    const frozen =
+      prefersReducedMotion() || getDevicePerformanceMode() === "battery-saver";
+    if (!frozen) elapsed += Math.max(0, delta);
+    const next = frozen
       ? 0
       : backgroundFrameAt(animation.durations, animation.loops, elapsed);
     if (next === current) return;

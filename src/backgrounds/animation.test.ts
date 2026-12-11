@@ -1,9 +1,15 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type Phaser from "phaser";
-const motion = vi.hoisted(() => ({ reduced: false }));
+const motion = vi.hoisted(() => ({
+  reduced: false,
+  perfMode: "auto" as "auto" | "battery-saver" | "full-quality",
+}));
 vi.mock("../ui/reducedMotion", () => ({
   prefersReducedMotion: () => motion.reduced,
+}));
+vi.mock("../performance/devicePerformanceMode", () => ({
+  getDevicePerformanceMode: () => motion.perfMode,
 }));
 import {
   animateBackgroundTexture,
@@ -14,8 +20,9 @@ describe("animated texture lifecycle", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     motion.reduced = false;
+    motion.perfMode = "auto";
   });
-  it("updates visible tiles on frame boundaries, freezes with comfort settings, and releases frames on eviction", () => {
+  it("updates visible tiles on frame boundaries, freezes with comfort settings or battery saver, and releases frames on eviction", () => {
     vi.stubGlobal("document", { hidden: false });
     const gameEvents = new EventEmitter(),
       textureEvents = new EventEmitter();
@@ -67,9 +74,20 @@ describe("animated texture lifecycle", () => {
     gameEvents.emit("poststep", 100, 100);
     expect(drawImage).toHaveBeenLastCalledWith(frames[0], 0, 0);
     motion.reduced = false;
+    // Advance back to frame 1, then verify Battery Saver freezes on frame 0 with zero refreshes.
+    gameEvents.emit("poststep", 100, 100);
+    expect(drawImage).toHaveBeenLastCalledWith(frames[1], 0, 0);
+    motion.perfMode = "battery-saver";
+    gameEvents.emit("poststep", 200, 100);
+    expect(drawImage).toHaveBeenLastCalledWith(frames[0], 0, 0);
+    const refreshesAtFreeze = refresh.mock.calls.length;
+    gameEvents.emit("poststep", 300, 100);
+    gameEvents.emit("poststep", 400, 100);
+    expect(refresh).toHaveBeenCalledTimes(refreshesAtFreeze);
+    motion.perfMode = "auto";
     object.visible = false;
     const count = refresh.mock.calls.length;
-    gameEvents.emit("poststep", 200, 100);
+    gameEvents.emit("poststep", 500, 100);
     expect(refresh).toHaveBeenCalledTimes(count);
     textureEvents.emit("removetexture-animated");
     expect(close).toHaveBeenCalledOnce();

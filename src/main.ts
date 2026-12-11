@@ -132,7 +132,9 @@ logBootPhase('phaser-game:create-start', {
 const game = new Phaser.Game(config);
 game.events.once(Phaser.Core.Events.DESTROY, installMannCoolIntegration());
 logBootPhase('phaser-game:created');
-const destroyFrameCadencePacing = installFrameCadencePacing(game.loop.raf);
+const destroyFrameCadencePacing = installFrameCadencePacing(game.loop.raf, document, {
+  isPaused: () => Boolean(game.isPaused || game.scene?.isPaused?.('OverworldPlayScene')),
+});
 game.events.once(Phaser.Core.Events.DESTROY, destroyFrameCadencePacing);
 let gamePostStepCount = 0;
 let rendererPostRenderCount = 0;
