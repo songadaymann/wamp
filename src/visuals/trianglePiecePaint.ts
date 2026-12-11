@@ -80,16 +80,16 @@ function getTilePixelCache(textures: Phaser.Textures.TextureManager): Map<number
 function sceneTilePixels(
   scene: Phaser.Scene,
   cache: Map<number, Uint8ClampedArray>,
+  localCache: Map<number, Uint8ClampedArray>,
   gid: number,
   flipX: boolean,
   flipY: boolean,
 ): Uint8ClampedArray | null {
   const cacheable = gid < CUSTOM_ROOM_TILE_FIRST_GID;
   const cacheKey = (gid << 2) | (flipX ? 2 : 0) | (flipY ? 1 : 0);
-  if (cacheable) {
-    const cached = cache.get(cacheKey);
-    if (cached) return cached;
-  }
+  const targetCache = cacheable ? cache : localCache;
+  const cached = targetCache.get(cacheKey);
+  if (cached) return cached;
   const tileset = getTilesetByGid(gid);
   if (!tileset || !scene.textures.exists(tileset.key)) {
     return null;
@@ -106,15 +106,16 @@ function sceneTilePixels(
     flipX,
     flipY,
   );
-  if (pixels && cacheable) {
-    cache.set(cacheKey, pixels);
+  if (pixels) {
+    targetCache.set(cacheKey, pixels);
   }
   return pixels;
 }
 
 function createSceneTriangleTileSampler(scene: Phaser.Scene): TriangleTilePixelSampler {
   const cache = getTilePixelCache(scene.textures);
-  return (gid, flipX, flipY) => sceneTilePixels(scene, cache, gid, flipX, flipY);
+  const localCache = new Map<number, Uint8ClampedArray>();
+  return (gid, flipX, flipY) => sceneTilePixels(scene, cache, localCache, gid, flipX, flipY);
 }
 
 /** True when every triangle fill gid has a resident Phaser tileset texture. */
@@ -304,7 +305,7 @@ function collectReferencedTriangleKeys(scene: Phaser.Scene): Set<string> {
   return referenced;
 }
 
-function touchTriangleTextureLru(scene: Phaser.Scene, key: string): void {
+function touchTriangleTextureLru(scene: Phaser.Scene, key: string, inserted: boolean): void {
   const textures = scene.textures;
   let lru = triangleLruByTextureManager.get(textures);
   if (!lru) {
@@ -313,7 +314,7 @@ function touchTriangleTextureLru(scene: Phaser.Scene, key: string): void {
   }
   lru.delete(key);
   lru.set(key, 1);
-  if (lru.size <= MAX_TRIANGLE_TEXTURES) return;
+  if (!inserted || lru.size <= MAX_TRIANGLE_TEXTURES) return;
   if (typeof textures.remove !== 'function') return;
 
   const referenced = collectReferencedTriangleKeys(scene);
@@ -344,7 +345,7 @@ export function ensureTriangleTexture(
   // Avoid permanently caching a solid fallback under the tiled key when tilesets are not ready yet.
   const key = tilesReady ? baseKey : `${baseKey}:pending`;
   if (scene.textures.exists(key)) {
-    touchTriangleTextureLru(scene, key);
+    touchTriangleTextureLru(scene, key, false);
     return key;
   }
   const canvas = document.createElement('canvas');
@@ -354,9 +355,9 @@ export function ensureTriangleTexture(
   const texture = typeof scene.textures.addImage === 'function'
     ? scene.textures.addImage(key, canvas as unknown as HTMLImageElement)
     : scene.textures.addCanvas(key, canvas);
-  // Phaser.Textures.FilterMode.NEAREST — avoid a runtime Phaser import (Node mint tests).
-  texture?.setFilter(0);
-  touchTriangleTextureLru(scene, key);
+  // Phaser.Textures.FilterMode.NEAREST === 1 — avoid a runtime Phaser import (Node mint tests).
+  texture?.setFilter(1);
+  touchTriangleTextureLru(scene, key, true);
   return key;
 }
 

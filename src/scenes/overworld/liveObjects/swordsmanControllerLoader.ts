@@ -18,6 +18,9 @@ type SwordsmanControllerModule = {
   LiveObjectSwordsmanController: typeof LiveObjectSwordsmanController;
 };
 
+const MAX_LOAD_ATTEMPTS = 3;
+const BASE_RETRY_DELAY_MS = 2000;
+
 /**
  * Loads the Sword Hunter / Police AI controller (and its ramp-chase & traversal
  * planners) outside the startup bundle (F325). Loading begins as soon as any
@@ -26,6 +29,8 @@ type SwordsmanControllerModule = {
 export class LazySwordsmanController<TEdgeWall = unknown> {
   private controller: LiveObjectSwordsmanController<TEdgeWall> | null = null;
   private pendingLoad: Promise<void> | null = null;
+  private failedAttempts = 0;
+  private nextRetryAtMs = 0;
 
   constructor(
     private readonly options: LiveObjectSwordsmanControllerOptions<TEdgeWall>,
@@ -41,12 +46,19 @@ export class LazySwordsmanController<TEdgeWall = unknown> {
   ensureLoaded(): Promise<void> {
     if (this.controller) return Promise.resolve();
     if (this.pendingLoad) return this.pendingLoad;
+    if (this.failedAttempts >= MAX_LOAD_ATTEMPTS || Date.now() < this.nextRetryAtMs) {
+      return Promise.resolve();
+    }
     this.pendingLoad = this.load()
       .then(({ LiveObjectSwordsmanController: Controller }) => {
+        this.failedAttempts = 0;
+        this.nextRetryAtMs = 0;
         this.controller = new Controller(this.options);
       })
       .catch((error: unknown) => {
         this.pendingLoad = null;
+        this.failedAttempts += 1;
+        this.nextRetryAtMs = Date.now() + BASE_RETRY_DELAY_MS * (2 ** (this.failedAttempts - 1));
         console.error('Sword Hunter / Police AI controller failed to load.', error);
       });
     return this.pendingLoad;
@@ -86,9 +98,14 @@ export class LazySwordsmanController<TEdgeWall = unknown> {
   resetFacingMemory(liveObject: LoadedRoomObject, directionX: number): void {
     if (this.controller) {
       this.controller.resetFacingMemory(liveObject, directionX);
-    } else {
-      liveObject.runtime.directionX = directionX >= 0 ? 1 : -1;
+      return;
     }
+    const dir = directionX >= 0 ? 1 : -1;
+    liveObject.runtime.directionX = dir;
+    liveObject.runtime.aiFacingDirectionX = dir;
+    liveObject.runtime.aiFacingLastFlipAt = this.options.getCurrentTime();
+    liveObject.runtime.aiFacingLastFlipX = liveObject.sprite.x;
+    liveObject.runtime.aiDirectionTurnAtMs = [];
   }
 
   applyFacing(
@@ -101,8 +118,15 @@ export class LazySwordsmanController<TEdgeWall = unknown> {
       this.controller.applyFacing(liveObject, body, directionX, options);
       return;
     }
-    const dir = directionX >= 0 ? 1 : -1;
+    if (directionX === 0) return;
+    const dir = directionX > 0 ? 1 : -1;
     liveObject.runtime.directionX = dir;
-    liveObject.sprite.setFlipX(dir < 0);
+    liveObject.runtime.aiFacingDirectionX = dir;
+    liveObject.runtime.aiFacingLastFlipAt = this.options.getCurrentTime();
+    liveObject.runtime.aiFacingLastFlipX = body?.center.x ?? liveObject.sprite.x;
+    if (liveObject.config.facingDirection) {
+      const facingRight = dir > 0;
+      liveObject.sprite.setFlipX(liveObject.config.facingDirection === 'right' ? !facingRight : facingRight);
+    }
   }
 }

@@ -534,10 +534,19 @@ export function hitTriangleHandle(
   const corners = points.filter((point) => point.id === 'anchor' || point.id.endsWith('Corner'));
   const sides = points.filter((point) => !corners.includes(point));
   const half = radius;
+  let bestId: TriangleHandle | null = null;
+  let bestDistSq = Number.POSITIVE_INFINITY;
   for (const point of [...corners, ...sides]) {
-    if (Math.abs(point.x - x) <= half && Math.abs(point.y - y) <= half) return point.id;
+    const dx = point.x - x;
+    const dy = point.y - y;
+    if (Math.abs(dx) > half || Math.abs(dy) > half) continue;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestId = point.id;
+    }
   }
-  return null;
+  return bestId;
 }
 
 export interface TriangleRoomBounds {

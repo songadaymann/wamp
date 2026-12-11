@@ -22,6 +22,11 @@ function editorTriangleHandleGeometry(
   };
 }
 
+function triangleHandleVisualRadius(zoom: number): number {
+  const safeZoom = Math.max(zoom, 0.25);
+  return Math.max(8, 10 / safeZoom);
+}
+
 function triangleHandleHitRadius(zoom: number): number {
   const safeZoom = Math.max(zoom, 0.25);
   const coarse = typeof document !== 'undefined' && (
@@ -30,7 +35,7 @@ function triangleHandleHitRadius(zoom: number): number {
   );
   return coarse
     ? Math.max(22, 24 / safeZoom)
-    : Math.max(8, 10 / safeZoom);
+    : triangleHandleVisualRadius(safeZoom);
 }
 
 export function createEditorTriangleHandles(host: {
@@ -43,6 +48,7 @@ export function createEditorTriangleHandles(host: {
   return new TriangleHandleController({
     selected: () => editorTriangleHandleGeometry(host.placed(host.pinnedId()), host.origin()),
     hitRadius: () => triangleHandleHitRadius(host.zoom()),
+    visualRadius: () => triangleHandleVisualRadius(host.zoom()),
     roomBounds: () => {
       const origin = host.origin();
       return { minX: origin.x, minY: origin.y, maxX: origin.x + ROOM_PX_WIDTH, maxY: origin.y + ROOM_PX_HEIGHT };
@@ -71,6 +77,7 @@ export function createCourseTriangleHandles(host: {
   return new TriangleHandleController({
     selected: () => geometry(host.pinnedTriangleId()),
     hitRadius: () => triangleHandleHitRadius(host.zoom()),
+    visualRadius: () => triangleHandleVisualRadius(host.zoom()),
     roomBounds: () => {
       const id = host.pinnedTriangleId();
       if (!id) return null;

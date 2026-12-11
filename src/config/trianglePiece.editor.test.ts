@@ -3,6 +3,7 @@ import { ROOM_PX_HEIGHT, ROOM_PX_WIDTH, TILE_SIZE } from './room';
 import {
   containDraggedTriangle,
   dragTriangleHandle,
+  hitTriangleHandle,
   placedTriangleContainsWorldPoint,
   pointInTriangle,
   trianglePixelIsStroke,
@@ -20,6 +21,14 @@ describe('triangle placement hit testing', () => {
     const ramp = placed(0, 64, 64, -64);
     expect(placedTriangleContainsWorldPoint(ramp, 16, 48)).toBe(true);
     expect(placedTriangleContainsWorldPoint(ramp, 48, 16)).toBe(false);
+  });
+
+  it('picks the nearest handle under an enlarged touch radius on a compact 32x32 ramp', () => {
+    expect(hitTriangleHandle(0, 32, 32, -32, 30, 31, 22)).toBe('horizontalCorner');
+    expect(hitTriangleHandle(0, 32, 32, -32, 2, 2, 22)).toBe('verticalCorner');
+    expect(hitTriangleHandle(0, 32, 32, -32, 16, 32, 22)).toBe('horizontalSide');
+    expect(hitTriangleHandle(0, 32, 32, -32, 0, 16, 22)).toBe('verticalSide');
+    expect(hitTriangleHandle(0, 32, 32, -32, 1, 31, 22)).toBe('anchor');
   });
 });
 

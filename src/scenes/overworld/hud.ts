@@ -550,11 +550,13 @@ export class OverworldHudBridge {
     this.mobileStopButtonEl = this.doc.getElementById('btn-mobile-world-stop');
     const topline = this.doc.querySelector('.auth-panel-topline');
     this.authToplineEl = topline instanceof HTMLElement ? topline : null;
-    if (this.authToplineEl && typeof ResizeObserver === 'function') {
-      this.authToplineResizeObserver = new ResizeObserver(this.handleGoalDockLayoutDirty);
+    const ResizeObserverCtor = this.doc.defaultView?.ResizeObserver;
+    if (this.authToplineEl && typeof ResizeObserverCtor === 'function') {
+      this.authToplineResizeObserver = new ResizeObserverCtor(this.handleGoalDockLayoutDirty);
       this.authToplineResizeObserver.observe(this.authToplineEl);
     }
     this.doc.defaultView?.addEventListener('resize', this.handleGoalDockLayoutDirty);
+    this.doc.defaultView?.addEventListener('wallet-gate', this.handleWalletGateChange);
 
     this.playersOnlineWrapEl?.addEventListener('pointerenter', this.handlePlayersOnlinePointerEnter);
     this.playersOnlineWrapEl?.addEventListener('pointerleave', this.handlePlayersOnlinePointerLeave);
@@ -589,6 +591,11 @@ export class OverworldHudBridge {
 
   private readonly handleGoalDockLayoutDirty = (): void => {
     this.goalPanelDockDirty = true;
+  };
+
+  private readonly handleWalletGateChange = (): void => {
+    if (this.destroyed) return;
+    this.updateCollectionReminder(this.pendingCollectionReminder);
   };
 
   render(viewModel: OverworldHudViewModel): void {
@@ -756,6 +763,7 @@ export class OverworldHudBridge {
     this.doc.removeEventListener('keydown', this.handleDocumentKeyDown, true);
     this.authToplineResizeObserver?.disconnect();
     this.doc.defaultView?.removeEventListener('resize', this.handleGoalDockLayoutDirty);
+    this.doc.defaultView?.removeEventListener('wallet-gate', this.handleWalletGateChange);
   }
 
   private updateCollectionReminder(context: OwnerCollectionContext | null): void {

@@ -1,13 +1,16 @@
 import { AUTH_STATE_CHANGED_EVENT, getAuthDebugState } from '../auth/client';
-import { PENDING_ROOM_WALLET_KEY } from '../mint/pendingRoomWallet';
 import { getActiveWorldId, WORLD_CONTEXT_CHANGED_EVENT } from '../worlds/clientContext';
+
+// Mirrors PENDING_ROOM_WALLET_KEY in ../mint/pendingRoomWallet so pendingRoomWallet stays out of the boot chunk.
+const PENDING_ROOM_WALLET_KEY = 'wamp:pending-room-wallet:v1';
 
 function hasStoredPendingWallet(): boolean {
   try {
     const raw = window.localStorage.getItem(PENDING_ROOM_WALLET_KEY);
     return typeof raw === 'string' && raw.length > 2 && raw !== '[]';
   } catch {
-    return false;
+    // Storage unavailable (e.g. private browsing): fall back to loading the store for in-memory entries.
+    return true;
   }
 }
 

@@ -228,15 +228,14 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
 
   const BROAD_PHASE_MARGIN_PX = 16;
   for (const tri of activeTriangles) {
-    const triMinX = tri.minX - BROAD_PHASE_MARGIN_PX;
-    const triMaxX = tri.maxX + BROAD_PHASE_MARGIN_PX;
     const triMinY = tri.minY - BROAD_PHASE_MARGIN_PX;
     const triMaxY = tri.maxY + BROAD_PHASE_MARGIN_PX;
     for (const actor of actors) {
       const body = actor.body;
+      const horizontalMargin = Math.max(BROAD_PHASE_MARGIN_PX, (body.halfWidth ?? 8) + 4);
       if (
-        body.right < triMinX
-        || body.left > triMaxX
+        body.right < tri.minX - horizontalMargin
+        || body.left > tri.maxX + horizontalMargin
         || body.bottom < triMinY
         || body.top > triMaxY
       ) {

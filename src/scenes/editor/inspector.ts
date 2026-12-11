@@ -1156,6 +1156,15 @@ export class EditorInspectorController {
     this.renderInspectorUi();
   }
 
+  setTrianglePaintMode(paintMode: boolean): void {
+    updateEditorState({ activeTool: 'triangle', trianglePaintMode: paintMode });
+    if (paintMode && this.pinnedInspector?.kind === 'triangle') {
+      this.pinnedInspector = null;
+    }
+    this.triangleStatusText = triangleStampStatus();
+    this.renderInspectorUi();
+  }
+
   refreshAfterHistory(): void {
     if (this.pinnedInspector?.kind === 'triangle' && !this.getFocusedTriangle()) {
       this.pinnedInspector = null;

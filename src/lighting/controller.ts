@@ -246,25 +246,29 @@ export class RoomLightingController {
     }
     if (reveals.length > 0) {
       const auraStamp = this.ensureLightStamp('aura');
-      this.overlay.beginDraw();
-      for (const reveal of reveals) {
-        auraStamp.setDisplaySize(reveal.diameter, reveal.diameter);
-        this.overlay.batchDraw(auraStamp, reveal.x, reveal.y);
+      if (auraStamp) {
+        this.overlay.beginDraw();
+        for (const reveal of reveals) {
+          auraStamp.setDisplaySize(reveal.diameter, reveal.diameter);
+          this.overlay.batchDraw(auraStamp, reveal.x, reveal.y);
+        }
+        this.overlay.endDraw(true);
       }
-      this.overlay.endDraw(true);
     }
     // Dark rooms without glowing lights skip the full-room additive draw of an empty texture.
     this.glowOverlay.setVisible(glows.length > 0);
     if (glows.length > 0) {
       const glowStamp = this.ensureLightStamp('glow');
-      this.glowOverlay.beginDraw();
-      for (const glow of glows) {
-        glowStamp.setDisplaySize(glow.diameter, glow.diameter);
-        glowStamp.setAlpha(glow.alpha);
-        glowStamp.setTint(glow.tint);
-        this.glowOverlay.batchDraw(glowStamp, glow.x, glow.y);
+      if (glowStamp) {
+        this.glowOverlay.beginDraw();
+        for (const glow of glows) {
+          glowStamp.setDisplaySize(glow.diameter, glow.diameter);
+          glowStamp.setAlpha(glow.alpha);
+          glowStamp.setTint(glow.tint);
+          this.glowOverlay.batchDraw(glowStamp, glow.x, glow.y);
+        }
+        this.glowOverlay.endDraw();
       }
-      this.glowOverlay.endDraw();
     }
     this.glowOverlayHasGlows = glows.length > 0;
 
@@ -297,7 +301,7 @@ export class RoomLightingController {
     return this.options.scene.game.renderer.type === Phaser.WEBGL;
   }
 
-  private ensureLightStamp(kind: 'aura' | 'glow'): Phaser.GameObjects.Image {
+  private ensureLightStamp(kind: 'aura' | 'glow'): Phaser.GameObjects.Image | null {
     if (kind === 'aura') {
       ensureFixedRoomLightTexture(this.options.scene, ROOM_LIGHT_AURA_TEXTURE_KEY, [
         [0, 'rgba(255, 255, 255, 1)'],
@@ -305,6 +309,9 @@ export class RoomLightingController {
         [0.62, 'rgba(255, 255, 255, 0.55)'],
         [1, 'rgba(255, 255, 255, 0)'],
       ]);
+      if (!this.options.scene.textures.exists(ROOM_LIGHT_AURA_TEXTURE_KEY)) {
+        return null;
+      }
       if (!this.auraStamp) {
         this.auraStamp = this.options.scene.make.image({ key: ROOM_LIGHT_AURA_TEXTURE_KEY, add: false });
         this.auraStamp.setOrigin(0, 0);
@@ -318,6 +325,9 @@ export class RoomLightingController {
       [0.58, 'rgba(255, 255, 255, 0.36)'],
       [1, 'rgba(255, 255, 255, 0)'],
     ]);
+    if (!this.options.scene.textures.exists(ROOM_LIGHT_GLOW_TEXTURE_KEY)) {
+      return null;
+    }
     if (!this.glowStamp) {
       this.glowStamp = this.options.scene.make.image({ key: ROOM_LIGHT_GLOW_TEXTURE_KEY, add: false });
       this.glowStamp.setOrigin(0, 0);
@@ -526,7 +536,8 @@ function ensureFixedRoomLightTexture(
   context.clearRect(0, 0, ROOM_LIGHT_TEXTURE_SIZE, ROOM_LIGHT_TEXTURE_SIZE);
   context.fillStyle = gradient;
   context.fillRect(0, 0, ROOM_LIGHT_TEXTURE_SIZE, ROOM_LIGHT_TEXTURE_SIZE);
-  addStaticCanvasTexture(scene.textures, textureKey, canvas);
+  const texture = addStaticCanvasTexture(scene.textures, textureKey, canvas);
+  texture?.setFilter?.(Phaser.Textures?.FilterMode?.LINEAR ?? 0);
 
   return textureKey;
 }

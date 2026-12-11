@@ -704,6 +704,7 @@
   html.color-pick-armed,
   html.color-pick-armed * {
     cursor: none !important;
+    touch-action: none;
   }
 
   .color-pick-reticle {

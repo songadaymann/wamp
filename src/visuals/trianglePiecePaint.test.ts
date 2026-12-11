@@ -191,9 +191,10 @@ describe('trianglePiecePaint', () => {
       }),
     } as unknown as Document;
     try {
+      const setFilter = vi.fn();
       const addImage = vi.fn((key: string) => {
         existing.add(key);
-        return { setFilter: vi.fn() };
+        return { setFilter };
       });
       const textures = {
         exists: (key: string) => existing.has(key),
@@ -225,6 +226,7 @@ describe('trianglePiecePaint', () => {
         ensureTriangleTexture(scene as never, TILE_SIZE, -TILE_SIZE, hex, '#000000', null);
       }
       expect(addImage).toHaveBeenCalledTimes(110);
+      expect(setFilter).toHaveBeenCalledWith(1);
       expect(existing.has(firstKey)).toBe(true);
       expect(removed.length).toBeGreaterThanOrEqual(10);
       expect(existing.size).toBeLessThanOrEqual(96);

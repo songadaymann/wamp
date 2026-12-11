@@ -377,6 +377,7 @@
   }
 
   body[data-app-mode='editor'] #sidebar .bar-btn,
+  body[data-app-mode='editor'] #color-popover .bar-btn,
   body[data-app-mode='editor'] #sidebar .tool-btn,
   body[data-app-mode='editor'] #sidebar .palette-tab,
   body[data-app-mode='editor'] #sidebar .obj-cat-tab,
@@ -392,7 +393,8 @@
     box-shadow: 2px 2px 0 var(--editor-retro-shadow);
   }
 
-  body[data-app-mode='editor'] #sidebar .bar-btn {
+  body[data-app-mode='editor'] #sidebar .bar-btn,
+  body[data-app-mode='editor'] #color-popover .bar-btn {
     min-height: 32px;
     padding: 6px 10px 5px;
     background: var(--button-background, var(--editor-retro-blue));
@@ -408,6 +410,7 @@
   }
 
   body[data-app-mode='editor'] #sidebar .bar-btn:hover,
+  body[data-app-mode='editor'] #color-popover .bar-btn:hover,
   body[data-app-mode='editor'] #sidebar .tool-btn:hover,
   body[data-app-mode='editor'] #sidebar .palette-tab:hover,
   body[data-app-mode='editor'] #sidebar .obj-cat-tab:hover,
@@ -420,7 +423,9 @@
   }
 
   body[data-app-mode='editor'] #sidebar .bar-btn:disabled,
-  body[data-app-mode='editor'] #sidebar .bar-btn[aria-disabled='true'] {
+  body[data-app-mode='editor'] #sidebar .bar-btn[aria-disabled='true'],
+  body[data-app-mode='editor'] #color-popover .bar-btn:disabled,
+  body[data-app-mode='editor'] #color-popover .bar-btn[aria-disabled='true'] {
     --button-background: var(--wamp-disabled-surface);
     --button-foreground: var(--wamp-disabled-text);
     opacity: 1;
@@ -431,6 +436,7 @@
   }
 
   body[data-app-mode='editor'] #sidebar .bar-btn.active,
+  body[data-app-mode='editor'] #color-popover .bar-btn.active,
   body[data-app-mode='editor'] #sidebar .tool-btn.active,
   body[data-app-mode='editor'] #sidebar .layer-btn.active,
   body[data-app-mode='editor'] #sidebar .object-item.active {

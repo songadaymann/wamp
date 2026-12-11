@@ -1,4 +1,8 @@
-import { EDITOR_AUTO_COLLAPSE_EVENT, EDITOR_SHELL_ESCAPE_REQUESTED_EVENT } from '../../scenes/editor/uiEvents';
+import {
+  EDITOR_AUTO_COLLAPSE_EVENT,
+  EDITOR_AUTO_EXPAND_EVENT,
+  EDITOR_SHELL_ESCAPE_REQUESTED_EVENT,
+} from '../../scenes/editor/uiEvents';
 import { EDITOR_SIDEBAR_RESIZED_EVENT } from './sidebarSections';
 import { hasBlockingModalOpen, watchModals } from '../modalState';
 import { EditorPhoneToolSwitch } from './editorPhoneToolSwitch';
@@ -59,6 +63,9 @@ export class EditorPhoneDock {
     });
     doc.defaultView?.addEventListener(EDITOR_AUTO_COLLAPSE_EVENT, () => {
       if (this.active) this.setCollapsed(true);
+    });
+    doc.defaultView?.addEventListener(EDITOR_AUTO_EXPAND_EVENT, () => {
+      if (this.active) this.expand();
     });
     doc.defaultView?.addEventListener(EDITOR_SHELL_ESCAPE_REQUESTED_EVENT, event => {
       const detail = event.detail;

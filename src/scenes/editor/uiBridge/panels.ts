@@ -10,7 +10,9 @@ import { inspectorWindowLabel, isInspectorWindowMinimized } from '../inspectorWi
 import { editorState } from '../../../config';
 import { listRollingBallGraphics } from '../../../config/rollingBall';
 import { triangleOrientId } from '../../../config/trianglePiece';
+import { closeColorPopoverForElement } from '../colorPopover';
 import { TRIANGLE_LAYER_REQUIRED_TITLE } from '../triangleTileEditor';
+import { EDITOR_AUTO_EXPAND_EVENT } from '../uiEvents';
 
 export function renderEditorUiViewModel(
   elements: EditorUiElements,
@@ -113,7 +115,7 @@ export function renderInspectorPanel(
         && doc.body.dataset.deviceClass === 'phone'
         && doc.body.dataset.mobileEditorCollapsed === 'true'
       ) {
-        doc.body.dataset.mobileEditorCollapsed = 'false';
+        doc.defaultView?.dispatchEvent(new Event(EDITOR_AUTO_EXPAND_EVENT));
       }
     } else {
       delete doc.body.dataset.editorTrianglePinned;
@@ -231,9 +233,10 @@ export function renderInspectorPanel(
     ? state.triangleStatusText.replace(/\bClick\b/g, 'Tap')
     : state.triangleStatusText;
   setText(elements.triangleStatus, triangleStatus);
+  const triangleToolActive = editorState.activeTool === 'triangle';
   for (const button of elements.triangleModeButtons) {
     const isPaint = button.dataset.triangleMode === 'paint';
-    const active = state.trianglePaintMode === isPaint;
+    const active = triangleToolActive && state.trianglePaintMode === isPaint;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
@@ -242,6 +245,7 @@ export function renderInspectorPanel(
     const selected = button.dataset.triangleOrient === selectedOrient;
     button.classList.toggle('is-selected', selected);
     button.setAttribute('aria-checked', selected ? 'true' : 'false');
+    button.tabIndex = selected ? 0 : -1;
   }
   if (document.activeElement !== elements.triangleFillInput) {
     setValue(elements.triangleFillInput, state.triangleFillValue);
@@ -291,7 +295,7 @@ export function renderInspectorPanel(
     if (triangleTileFill) document.body.dataset.editorTriangleTileFill = triangleTileFill;
     else delete document.body.dataset.editorTriangleTileFill;
   }
-  if (!state.triangleVisible) elements.colorPopover?.classList.add('hidden');
+  if (!state.triangleVisible) closeColorPopoverForElement(elements.colorPopover);
 }
 
 function renderGoalPanel(elements: EditorUiElements, viewModel: EditorUiViewModel): void {

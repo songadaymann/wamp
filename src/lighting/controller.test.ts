@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RoomLightingController } from './controller';
 
-vi.mock('phaser', () => ({ default: { WEBGL: 2, BlendModes: { ADD: 1 } } }));
+vi.mock('phaser', () => ({ default: { WEBGL: 2, BlendModes: { ADD: 1 }, Textures: { FilterMode: { LINEAR: 0, NEAREST: 1 } } } }));
 
 /** A render texture that records the draw calls made on it. */
 function fakeRenderTexture(width: number, height: number) {
@@ -130,9 +130,10 @@ describe('dark-room lighting passes (F005)', () => {
 
   it('creates at most two fixed static light textures across 600 frames of flickering emitters', () => {
     const existing = new Set<string>();
+    const setFilter = vi.fn();
     const addImage = vi.fn((key: string) => {
       existing.add(key);
-      return {};
+      return { setFilter };
     });
     const createCanvas = vi.fn();
     const gradient = { addColorStop: vi.fn() };
@@ -188,6 +189,9 @@ describe('dark-room lighting passes (F005)', () => {
       }
       expect(createCanvas).not.toHaveBeenCalled();
       expect(addImage).toHaveBeenCalledTimes(2);
+      expect(setFilter).toHaveBeenCalledTimes(2);
+      expect(setFilter).toHaveBeenNthCalledWith(1, 0);
+      expect(setFilter).toHaveBeenNthCalledWith(2, 0);
       expect([...existing].sort()).toEqual(['__room_light_aura_256', '__room_light_glow_256']);
     } finally {
       globalThis.document = prevDocument;

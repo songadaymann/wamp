@@ -20,6 +20,7 @@ export interface TriangleHandleGeometry {
 export interface TriangleHandleHost {
   selected(): TriangleHandleGeometry | null;
   hitRadius(): number;
+  visualRadius?(): number;
   roomBounds(): TriangleRoomBounds | null;
   begin(instanceId: string): void;
   apply(instanceId: string, next: TriangleHandleGeometry): void;
@@ -91,7 +92,7 @@ export class TriangleHandleController {
     if (editorState.trianglePaintMode) return;
     const geometry = this.host.selected();
     if (!graphics || !geometry) return;
-    const half = handleHalf(this.host.hitRadius());
+    const half = handleHalf(this.host.visualRadius?.() ?? this.host.hitRadius());
     for (const point of triangleHandlePoints(geometry.anchorX, geometry.anchorY, geometry.legX, geometry.legY)) {
       drawHandleIcon(graphics, point.x, point.y, half, triangleHandleMotion(point.id), point.id === 'anchor');
     }

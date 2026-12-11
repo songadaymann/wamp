@@ -44,6 +44,18 @@ export function computeColorPopoverPosition(
   return { left, top };
 }
 
+const colorPopoverByElement = new WeakMap<HTMLElement, EditorColorPopover>();
+
+export function closeColorPopoverForElement(element: HTMLElement | null | undefined): void {
+  if (!element) return;
+  const instance = colorPopoverByElement.get(element);
+  if (instance) {
+    instance.close();
+  } else {
+    element.classList.add('hidden');
+  }
+}
+
 export class EditorColorPopover {
   private hsv = { h: 0, s: 0, v: 1 };
   private openTarget: ((hex: string) => void) | null = null;
@@ -59,7 +71,11 @@ export class EditorColorPopover {
   constructor(
     private readonly elements: EditorColorPopoverElements,
     private readonly onColor: (hex: string) => void,
-  ) {}
+  ) {
+    if (elements.popover) {
+      colorPopoverByElement.set(elements.popover, this);
+    }
+  }
 
   bind(cleanup: Array<() => void>): void {
     const { square, hue, hex, dropper, popover } = this.elements;
@@ -128,6 +144,7 @@ export class EditorColorPopover {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.pointerType === 'touch') {
+        if (this.touchPickPointerId !== null) return;
         this.touchPickPointerId = event.pointerId;
         this.reticleClient = touchLoupePoint(event);
         this.queueReticle();
@@ -298,7 +315,6 @@ export class EditorColorPopover {
     const doc = this.elements.popover?.ownerDocument ?? document;
     doc.documentElement.classList.add('color-pick-armed');
     this.ensureReticle(doc);
-    this.reticle?.classList.remove('hidden');
   }
 
   private cancelPick(): void {
@@ -350,6 +366,7 @@ export class EditorColorPopover {
     const reticle = this.reticle;
     const canvas = this.reticleCanvas;
     if (!reticle || !canvas) return;
+    reticle.classList.remove('hidden');
     const size = canvas.width;
     // Keep the loupe centered on the hot pixel; the hex chip hangs just below.
     reticle.style.transform = `translate(${Math.round(clientX - size / 2)}px, ${Math.round(clientY - size / 2)}px)`;
