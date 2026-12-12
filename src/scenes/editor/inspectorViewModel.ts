@@ -1,4 +1,15 @@
-import { canObjectBeStoredInContainer, editorState, getObjectById, type GameObjectConfig, type PlacedObject } from '../../config';
+import {
+  BOUNCE_PAD_OBJECT_ID,
+  canObjectBeStoredInContainer,
+  editorState,
+  getObjectById,
+  getPlacedNoteInstrument,
+  getPlacedNoteScaleDegree,
+  getPlacedRhythmBeatDivision,
+  isSwitchBlockObjectId,
+  type GameObjectConfig,
+  type PlacedObject,
+} from '../../config';
 import { isCustomSpriteObjectId } from '../../customSprites/model';
 import { getRollingBallGraphic, normalizePlacedRollingBall } from '../../config/rollingBall';
 import {
@@ -87,6 +98,13 @@ export function createEmptyEditorInspectorState(): EditorInspectorState {
     ballHurtFriendliesChecked: false,
     ballHurtPlayerChecked: false,
     ballPushableChecked: true,
+    rhythmVisible: false,
+    rhythmStatusText: '',
+    rhythmBeatDivisionValue: 'off',
+    noteVisible: false,
+    noteStatusText: '',
+    noteScaleDegreeValue: 'off',
+    noteInstrumentValue: 'triangle',
     triangleVisible: false,
     trianglePaintMode: false,
     triangleStatusText: '',
@@ -121,6 +139,38 @@ export function buildBallInspectorState(
     ballHurtFriendliesChecked: ball.hurtFriendlies,
     ballHurtPlayerChecked: ball.hurtPlayer,
     ballPushableChecked: ball.pushable,
+  };
+}
+
+export function buildRhythmBlockInspectorState(
+  placed: PlacedObject,
+  statusText: string | null = null,
+): EditorInspectorState | null {
+  if (!isSwitchBlockObjectId(placed.id)) return null;
+  const division = getPlacedRhythmBeatDivision(placed);
+  return {
+    ...createEmptyEditorInspectorState(),
+    visible: true,
+    rhythmVisible: true,
+    rhythmStatusText: statusText ?? (division ? `Toggles every ${division} ${division === 1 ? 'beat' : 'beats'}` : 'Manual switch (off)'),
+    rhythmBeatDivisionValue: division ? String(division) : 'off',
+  };
+}
+
+export function buildNoteBlockInspectorState(
+  placed: PlacedObject,
+  statusText: string | null = null,
+): EditorInspectorState | null {
+  if (placed.id !== BOUNCE_PAD_OBJECT_ID) return null;
+  const degree = getPlacedNoteScaleDegree(placed);
+  const instrument = getPlacedNoteInstrument(placed) ?? 'triangle';
+  return {
+    ...createEmptyEditorInspectorState(),
+    visible: true,
+    noteVisible: true,
+    noteStatusText: statusText ?? (degree !== null ? `Note ${degree + 1} · ${instrument}` : 'Standard bounce pad'),
+    noteScaleDegreeValue: degree !== null ? String(degree) : 'off',
+    noteInstrumentValue: instrument,
   };
 }
 

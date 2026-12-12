@@ -4,6 +4,7 @@ import { buildActorInspectorState } from './actorInspectorViewModel';
 import { canConfigureCoopPlate, isCoopPressurePlate } from '../../placedObjects/coopPressurePlates';
 import Phaser from 'phaser';
 import {
+  BOUNCE_PAD_OBJECT_ID,
   canPlacedObjectBeContainer,
   canPlacedObjectBePressurePlateTarget,
   canPlacedObjectTriggerOtherObjects,
@@ -14,7 +15,10 @@ import {
   editorState, updateEditorState,
   getObjectById,
   isMovingPlatformEndpointObjectId,
+  isSwitchBlockObjectId,
+  type MusicalNoteInstrument,
   type PlacedObject,
+  type RhythmBeatDivision,
 } from '../../config';
 import { getEditorObjectConfigById } from '../../customSprites/objectConfig';
 import { getRoomVideo } from '../../roomVideo/editing';
@@ -66,6 +70,8 @@ import {
 import {
   buildBallInspectorState,
   buildContainerInspectorState,
+  buildNoteBlockInspectorState,
+  buildRhythmBlockInspectorState,
   canStoreEditorContainerContents,
   buildPressurePlateInspectorState,
   buildTriangleInspectorState,
@@ -75,7 +81,10 @@ import {
   getContainerName,
 } from './inspectorViewModel';
 
-type PinnedInspector = { kind: 'pressure' | 'container' | 'swordsman' | 'police' | 'npc' | 'ball' | 'triangle'; instanceId: string } | null;
+type PinnedInspector = {
+  kind: 'pressure' | 'container' | 'swordsman' | 'police' | 'npc' | 'ball' | 'rhythm' | 'note' | 'triangle';
+  instanceId: string;
+} | null;
 
 export class EditorInspectorController {
   private readonly linkCopy = new EditorObjectLinkCopy(() => ({
@@ -399,6 +408,28 @@ export class EditorInspectorController {
       return true;
     }
 
+    const clickedRhythm = this.editRuntime.findPlacedObjectAt(
+      worldPoint.x,
+      worldPoint.y,
+      (placed) => isSwitchBlockObjectId(placed.id),
+    );
+    if (clickedRhythm?.instanceId) {
+      this.pinInspector('rhythm', clickedRhythm.instanceId);
+      this.renderInspectorUi();
+      return true;
+    }
+
+    const clickedNote = this.editRuntime.findPlacedObjectAt(
+      worldPoint.x,
+      worldPoint.y,
+      (placed) => placed.id === BOUNCE_PAD_OBJECT_ID,
+    );
+    if (clickedNote?.instanceId) {
+      this.pinInspector('note', clickedNote.instanceId);
+      this.renderInspectorUi();
+      return true;
+    }
+
     const clickedPolice = this.editRuntime.findPlacedObjectAt(
       worldPoint.x,
       worldPoint.y,
@@ -517,6 +548,18 @@ export class EditorInspectorController {
     if (placed?.instanceId && isRollingBallObjectId(placed.id)) {
       this.pinInspector('ball', placed.instanceId);
       this.ballStatusText = 'Basic Ball placed.';
+      this.renderInspectorUi();
+      return;
+    }
+
+    if (placed?.instanceId && isSwitchBlockObjectId(placed.id)) {
+      this.pinInspector('rhythm', placed.instanceId);
+      this.renderInspectorUi();
+      return;
+    }
+
+    if (placed?.instanceId && placed.id === BOUNCE_PAD_OBJECT_ID) {
+      this.pinInspector('note', placed.instanceId);
       this.renderInspectorUi();
       return;
     }
@@ -940,6 +983,18 @@ export class EditorInspectorController {
       if (state) { render(state); return; }
     }
 
+    const rhythm = this.getFocusedRhythmBlock();
+    if (rhythm && editorState.paletteMode === 'objects' && !connectMode) {
+      const state = buildRhythmBlockInspectorState(rhythm);
+      if (state) { render(state); return; }
+    }
+
+    const note = this.getFocusedNoteBlock();
+    if (note && editorState.paletteMode === 'objects' && !connectMode) {
+      const state = buildNoteBlockInspectorState(note);
+      if (state) { render(state); return; }
+    }
+
     const actor = this.getFocusedSwordsman() ?? this.getFocusedPolice() ?? this.getFocusedNpc();
     if (actor && editorState.paletteMode === 'objects' && !connectMode) {
       const status = actor.id === SWORDSMAN_AI_OBJECT_ID ? this.swordsmanStatusText
@@ -976,7 +1031,10 @@ export class EditorInspectorController {
     return this.core.clickContainer({ x: worldX, y: worldY });
   }
 
-  private pinInspector(kind: 'pressure' | 'container' | 'swordsman' | 'police' | 'npc' | 'ball' | 'triangle', instanceId: string): void {
+  private pinInspector(
+    kind: 'pressure' | 'container' | 'swordsman' | 'police' | 'npc' | 'ball' | 'rhythm' | 'note' | 'triangle',
+    instanceId: string,
+  ): void {
     this.pinnedInspector = { kind, instanceId };
   }
 
@@ -1088,6 +1146,27 @@ export class EditorInspectorController {
 
   setFocusedBallPushable(enabled: boolean): void {
     this.setFocusedBallFlag((id) => this.editRuntime.utilityEdits.setRollingBallPushable(id, enabled));
+  }
+
+  setFocusedRhythmBeatDivision(division: RhythmBeatDivision | null): void {
+    const focused = this.getFocusedRhythmBlock();
+    if (!focused?.instanceId) return;
+    this.editRuntime.utilityEdits.setRhythmBeatDivision(focused.instanceId, division);
+    this.renderInspectorUi();
+  }
+
+  setFocusedNoteScaleDegree(degree: number | null): void {
+    const focused = this.getFocusedNoteBlock();
+    if (!focused?.instanceId) return;
+    this.editRuntime.utilityEdits.setNoteScaleDegree(focused.instanceId, degree);
+    this.renderInspectorUi();
+  }
+
+  setFocusedNoteInstrument(instrument: MusicalNoteInstrument | null): void {
+    const focused = this.getFocusedNoteBlock();
+    if (!focused?.instanceId) return;
+    this.editRuntime.utilityEdits.setNoteInstrument(focused.instanceId, instrument);
+    this.renderInspectorUi();
   }
 
   setFocusedTriangleTileFill(enabled: boolean): void {
@@ -1228,6 +1307,18 @@ export class EditorInspectorController {
     if (this.pinnedInspector?.kind !== 'ball') return null;
     const focused = this.editRuntime.getPlacedObjectByInstanceId(this.pinnedInspector.instanceId);
     return focused && isRollingBallObjectId(focused.id) ? focused : null;
+  }
+
+  private getFocusedRhythmBlock(): PlacedObject | null {
+    if (this.pinnedInspector?.kind !== 'rhythm') return null;
+    const focused = this.editRuntime.getPlacedObjectByInstanceId(this.pinnedInspector.instanceId);
+    return focused && isSwitchBlockObjectId(focused.id) ? focused : null;
+  }
+
+  private getFocusedNoteBlock(): PlacedObject | null {
+    if (this.pinnedInspector?.kind !== 'note') return null;
+    const focused = this.editRuntime.getPlacedObjectByInstanceId(this.pinnedInspector.instanceId);
+    return focused && focused.id === BOUNCE_PAD_OBJECT_ID ? focused : null;
   }
 
   private getFocusedTriangle(): PlacedObject | null {

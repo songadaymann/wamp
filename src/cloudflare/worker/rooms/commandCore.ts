@@ -18,8 +18,13 @@ import {
   isTilesetLocalTileEditorEnabled,
   type LayerName,
   type PlacedObject,
+  BOUNCE_PAD_OBJECT_ID,
   isRollingBallObjectId,
+  isSwitchBlockObjectId,
   isTrianglePieceObjectId,
+  normalizeNoteInstrument,
+  normalizeNoteScaleDegree,
+  normalizeRhythmBeatDivision,
   rollingBallSettingsFromGraphic,
   normalizeRollingBallWeight,
   getRollingBallGraphic,
@@ -29,6 +34,8 @@ import {
   snapTriangleLeg,
   DEFAULT_TRIANGLE_FILL,
   DEFAULT_TRIANGLE_STROKE,
+  type MusicalNoteInstrument,
+  type RhythmBeatDivision,
 } from '../../../config';
 import {
   isCustomBackgroundValue,
@@ -268,6 +275,9 @@ interface ObjectConfiguration {
   triangleTileGids?: number[] | null;
   triangleStrokeOn?: boolean | null;
   triangleBackgroundOn?: boolean | null;
+  rhythmBeatDivision?: RhythmBeatDivision | null;
+  noteScaleDegree?: number | null;
+  noteInstrument?: MusicalNoteInstrument | null;
 }
 
 interface ConfigureObjectCommand extends ObjectConfiguration {
@@ -619,6 +629,30 @@ function normalizeConfiguration(command: Record<string, unknown>, index: number,
     }
     configuration.npcDefeatMode = command.npcDefeatMode as SwordsmanDefeatMode | null;
   }
+  if (hasOwn(command, 'rhythmBeatDivision')) {
+    if (command.rhythmBeatDivision !== null && normalizeRhythmBeatDivision(command.rhythmBeatDivision) === null) {
+      throw new HttpError(400, `commands[${index}].rhythmBeatDivision must be 1, 2, 4, or null.`);
+    }
+    configuration.rhythmBeatDivision = command.rhythmBeatDivision === null
+      ? null
+      : normalizeRhythmBeatDivision(command.rhythmBeatDivision);
+  }
+  if (hasOwn(command, 'noteScaleDegree')) {
+    if (command.noteScaleDegree !== null && normalizeNoteScaleDegree(command.noteScaleDegree) === null) {
+      throw new HttpError(400, `commands[${index}].noteScaleDegree must be an integer from 0 to 14 or null.`);
+    }
+    configuration.noteScaleDegree = command.noteScaleDegree === null
+      ? null
+      : normalizeNoteScaleDegree(command.noteScaleDegree);
+  }
+  if (hasOwn(command, 'noteInstrument')) {
+    if (command.noteInstrument !== null && normalizeNoteInstrument(command.noteInstrument) === null) {
+      throw new HttpError(400, `commands[${index}].noteInstrument must be square, triangle, saw, or null.`);
+    }
+    configuration.noteInstrument = command.noteInstrument === null
+      ? null
+      : normalizeNoteInstrument(command.noteInstrument);
+  }
   return configuration;
 }
 
@@ -777,6 +811,7 @@ function normalizeCommand(value: unknown, index: number, state: NormalizationSta
         'triangleLegX', 'triangleLegY', 'triangleFill', 'triangleStroke',
         'triangleTileFill', 'triangleTileMode', 'triangleTileSlopeOnly', 'triangleTileFlipX', 'triangleTileFlipY', 'triangleTileGids',
         'triangleStrokeOn', 'triangleBackgroundOn',
+        'rhythmBeatDivision', 'noteScaleDegree', 'noteInstrument',
       ] as const;
       assertAllowedKeys(command, ['type', 'target', ...configurationKeys], `commands[${index}]`);
       if (!configurationKeys.some((key) => hasOwn(command, key))) throw new HttpError(400, `commands[${index}] must include at least one configuration field.`);
@@ -900,6 +935,9 @@ function placeObjectAtTile(command: PlaceObjectCommand): PlacedObject {
     triangleTileGids: triangle ? [] : null,
     triangleStrokeOn: triangle ? true : null,
     triangleBackgroundOn: triangle ? true : null,
+    rhythmBeatDivision: null,
+    noteScaleDegree: null,
+    noteInstrument: null,
   };
 }
 
@@ -1040,6 +1078,27 @@ function applyObjectConfiguration(room: RoomSnapshot, placed: PlacedObject, comm
     if (command.triangleTileGids !== undefined) placed.triangleTileGids = command.triangleTileGids;
     if (command.triangleStrokeOn !== undefined && command.triangleStrokeOn !== null) placed.triangleStrokeOn = command.triangleStrokeOn;
     if (command.triangleBackgroundOn !== undefined && command.triangleBackgroundOn !== null) placed.triangleBackgroundOn = command.triangleBackgroundOn;
+  }
+  if (command.rhythmBeatDivision !== undefined) {
+    if (!isSwitchBlockObjectId(placed.id)) {
+      throw new HttpError(400, 'rhythmBeatDivision only applies to switch_block_on and switch_block_off.');
+    }
+    placed.rhythmBeatDivision = command.rhythmBeatDivision;
+  }
+  if (command.noteScaleDegree !== undefined || command.noteInstrument !== undefined) {
+    if (placed.id !== BOUNCE_PAD_OBJECT_ID) {
+      throw new HttpError(400, 'Musical note settings only apply to bounce_pad.');
+    }
+    if (command.noteScaleDegree !== undefined) {
+      placed.noteScaleDegree = command.noteScaleDegree;
+    }
+    if (placed.noteScaleDegree === null || placed.noteScaleDegree === undefined) {
+      placed.noteInstrument = null;
+    } else if (command.noteInstrument !== undefined) {
+      placed.noteInstrument = command.noteInstrument ?? 'triangle';
+    } else if (!placed.noteInstrument) {
+      placed.noteInstrument = 'triangle';
+    }
   }
 }
 

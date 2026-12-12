@@ -226,6 +226,20 @@ export function renderInspectorPanel(
     checkbox.checked = checked;
     checkbox.disabled = !state.ballVisible;
   }
+  setHidden(elements.rhythmPanel, !state.rhythmVisible);
+  setText(elements.rhythmStatus, state.rhythmStatusText);
+  setValue(elements.rhythmBeatDivisionSelect, state.rhythmBeatDivisionValue);
+  setDisabled(elements.rhythmBeatDivisionSelect, !state.rhythmVisible);
+  setHidden(elements.notePanel, !state.noteVisible);
+  setText(elements.noteStatus, state.noteStatusText);
+  setValue(elements.noteScaleDegreeSelect, state.noteScaleDegreeValue);
+  setDisabled(elements.noteScaleDegreeSelect, !state.noteVisible);
+  const noteEnabled = state.noteVisible && state.noteScaleDegreeValue !== 'off';
+  setHidden(elements.noteInstrumentRow, !noteEnabled);
+  setValue(elements.noteInstrumentSelect, state.noteInstrumentValue);
+  setDisabled(elements.noteInstrumentSelect, !noteEnabled);
+  setHidden(elements.noteAuditionRow, !noteEnabled);
+  setDisabled(elements.noteAuditionButton, !noteEnabled);
   setHidden(elements.trianglePanel, !state.triangleVisible);
   setHidden(elements.triangleDeleteButton, !trianglePinned);
   setHidden(elements.triangleOrientPicker, !state.triangleVisible || state.trianglePaintMode);

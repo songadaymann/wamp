@@ -9,7 +9,7 @@ import {
 } from '../../../config';
 import type { RoomCoordinates } from '../../../persistence/roomModel';
 import type { SfxCue } from '../../../audio/sfx';
-import type { LoadedRoomObject } from './model';
+import type { BounceNoteEffect, LoadedRoomObject } from './model';
 import type { LoadedFullRoom } from '../worldStreaming';
 import { isDynamicArcadeBody } from './bodies';
 import type { ArcadeObjectBody } from './bodies';
@@ -50,7 +50,8 @@ interface LiveObjectHazardControllerOptions<TEdgeWall> {
     x: number,
     y: number,
     roomCoordinates: RoomCoordinates,
-    cue?: SfxCue | null
+    cue?: SfxCue | null,
+    note?: BounceNoteEffect | null,
   ) => void;
   playBombExplosionFx: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
   showTransientStatus: (message: string) => void;
@@ -160,10 +161,15 @@ export class LiveObjectHazardController<TEdgeWall = unknown> {
           setBodyVelocityAlongVector(activePlayerBody, gravityVector, this.options.settings.bouncePadVelocity);
         }
         this.options.grantExternalLaunchGrace(BOUNCE_PAD_LAUNCH_GRACE_MS);
+        const note = liveObject.noteScaleDegree != null
+          ? { scaleDegree: liveObject.noteScaleDegree, instrument: liveObject.noteInstrument ?? 'triangle' }
+          : undefined;
         this.options.playBounceFx(
           liveObject.sprite.x,
           liveObject.sprite.y - 2,
-          loadedRoom.room.coordinates
+          loadedRoom.room.coordinates,
+          undefined,
+          note,
         );
         this.options.showTransientStatus(`${liveObject.config.name} launched you.`);
       })

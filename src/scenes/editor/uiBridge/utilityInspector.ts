@@ -1,6 +1,16 @@
-import { editorState, updateEditorState } from '../../../config';
+import { sharedAudioEngine } from '../../../audio/engine';
+import { playMusicalNoteSfx } from '../../../audio/proceduralSfx';
+import {
+  editorState,
+  normalizeNoteInstrument,
+  normalizeNoteScaleDegree,
+  normalizeRhythmBeatDivision,
+  updateEditorState,
+} from '../../../config';
 import { listRollingBallGraphics } from '../../../config/rollingBall';
 import { triangleFlipFromOrient } from '../../../config/trianglePiece';
+import { globalRoomMusicController } from '../../../music/controller';
+import { getScaleNoteFrequencyHz } from '../../../music/reactiveAudio';
 import { EditorColorPopover } from '../colorPopover';
 import {
   INSPECTOR_WINDOWS_RESET_EVENT,
@@ -83,6 +93,45 @@ export function bindUtilityInspectorControls(host: {
   bindBallFlag(elements.ballHurtFriendliesCheckbox, (enabled) => actions.onSetFocusedBallHurtFriendlies(enabled));
   bindBallFlag(elements.ballHurtPlayerCheckbox, (enabled) => actions.onSetFocusedBallHurtPlayer(enabled));
   bindBallFlag(elements.ballPushableCheckbox, (enabled) => actions.onSetFocusedBallPushable(enabled));
+
+  const auditionCurrentNote = (degree: number | null, instrumentValue: string | undefined) => {
+    if (degree === null) return;
+    const instrument = normalizeNoteInstrument(instrumentValue) ?? 'triangle';
+    const beatInfo = globalRoomMusicController.getBeatClockInfo();
+    const freqHz = getScaleNoteFrequencyHz(
+      degree,
+      beatInfo?.keyTonic ?? undefined,
+      beatInfo?.keyMode ?? undefined,
+    );
+    sharedAudioEngine.init();
+    sharedAudioEngine.getContext();
+    void sharedAudioEngine.resume('note-audition').then(() => {
+      playMusicalNoteSfx(freqHz, instrument, 1);
+    });
+  };
+  listen(elements.rhythmBeatDivisionSelect, 'change', () => {
+    const raw = elements.rhythmBeatDivisionSelect?.value ?? 'off';
+    const division = raw === 'off' ? null : normalizeRhythmBeatDivision(Number(raw));
+    actions.onSetFocusedRhythmBeatDivision(division);
+  });
+  listen(elements.noteScaleDegreeSelect, 'change', () => {
+    const raw = elements.noteScaleDegreeSelect?.value ?? 'off';
+    const degree = raw === 'off' ? null : normalizeNoteScaleDegree(Number(raw));
+    actions.onSetFocusedNoteScaleDegree(degree);
+    auditionCurrentNote(degree, elements.noteInstrumentSelect?.value);
+  });
+  listen(elements.noteInstrumentSelect, 'change', () => {
+    const instrument = normalizeNoteInstrument(elements.noteInstrumentSelect?.value);
+    actions.onSetFocusedNoteInstrument(instrument);
+    const raw = elements.noteScaleDegreeSelect?.value ?? 'off';
+    const degree = raw === 'off' ? null : normalizeNoteScaleDegree(Number(raw));
+    auditionCurrentNote(degree, instrument ?? 'triangle');
+  });
+  listen(elements.noteAuditionButton, 'click', () => {
+    const raw = elements.noteScaleDegreeSelect?.value ?? 'off';
+    const degree = raw === 'off' ? null : normalizeNoteScaleDegree(Number(raw));
+    auditionCurrentNote(degree, elements.noteInstrumentSelect?.value);
+  });
 
   const colorPopover = new EditorColorPopover(
     {

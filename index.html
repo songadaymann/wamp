@@ -1415,6 +1415,57 @@
             <span>Can be pushed</span>
           </label>
         </div>
+        <div id="rhythm-block-panel" class="pressure-plate-panel hidden">
+          <div class="section-label">Rhythm block</div>
+          <div id="rhythm-block-status" class="goal-context-note">Manual switch (off)</div>
+          <div class="goal-control-row">
+            <label class="goal-control-label" for="rhythm-beat-division-select">Beat sync</label>
+            <select id="rhythm-beat-division-select" class="goal-input">
+              <option value="off">Manual (off)</option>
+              <option value="1">Every 1 beat</option>
+              <option value="2">Every 2 beats</option>
+              <option value="4">Every 4 beats</option>
+            </select>
+          </div>
+          <div class="goal-input-help">Flips solid/ghosted on the room music beat (or 120 BPM when muted).</div>
+        </div>
+        <div id="note-block-panel" class="pressure-plate-panel hidden">
+          <div class="section-label">Musical note</div>
+          <div id="note-block-status" class="goal-context-note">Standard bounce pad</div>
+          <div class="goal-control-row">
+            <label class="goal-control-label" for="note-scale-degree-select">Scale note</label>
+            <select id="note-scale-degree-select" class="goal-input">
+              <option value="off">Off (standard bounce)</option>
+              <option value="0">1 (Root)</option>
+              <option value="1">2</option>
+              <option value="2">3</option>
+              <option value="3">4</option>
+              <option value="4">5</option>
+              <option value="5">6</option>
+              <option value="6">7</option>
+              <option value="7">8 (Octave)</option>
+              <option value="8">9</option>
+              <option value="9">10</option>
+              <option value="10">11</option>
+              <option value="11">12</option>
+              <option value="12">13</option>
+              <option value="13">14</option>
+              <option value="14">15 (2 Octaves)</option>
+            </select>
+          </div>
+          <div id="note-instrument-row" class="goal-control-row">
+            <label class="goal-control-label" for="note-instrument-select">Instrument</label>
+            <select id="note-instrument-select" class="goal-input">
+              <option value="triangle">Triangle (Chime)</option>
+              <option value="square">Square (8-bit)</option>
+              <option value="saw">Saw (Lead)</option>
+            </select>
+          </div>
+          <div id="note-audition-row" class="goal-control-row">
+            <button id="btn-note-audition" class="bar-btn bar-btn-small" type="button">Play note</button>
+          </div>
+          <div class="goal-input-help">Plays a key-harmonized note when bounced by a player or ball.</div>
+        </div>
       </div>
       <div id="editor-music-overlay" class="editor-music-overlay hidden">
         <div class="editor-music-shell">

@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
-import { isSwitchBlockObjectId } from '../../../config';
+import {
+  getPlacedNoteInstrument,
+  getPlacedNoteScaleDegree,
+  getPlacedRhythmBeatDivision,
+  isSwitchBlockInitiallyActive,
+  isSwitchBlockObjectId,
+} from '../../../config';
 import { getEditorObjectConfigById } from '../../../customSprites/objectConfig';
 import {
   getPlacedPoliceBehaviorMode,
@@ -97,6 +103,9 @@ export class LiveObjectLifecycleController<TEdgeWall = unknown> {
         baseTimeSeed: placedObject.x + placedObject.y,
         placedInstanceId: placedObject.instanceId,
         coopPlate: placedObject.coopPlate === true,
+        rhythmBeatDivision: getPlacedRhythmBeatDivision(placedObject),
+        noteScaleDegree: getPlacedNoteScaleDegree(placedObject),
+        noteInstrument: getPlacedNoteInstrument(placedObject),
         linkedTargetRoomId: linkedTargetInstanceIds.length > 0 ? loadedRoom.room.id : null,
         linkedTargetInstanceId: linkedTargetInstanceIds[0] ?? null,
         linkedTargetInstanceIds,
@@ -155,9 +164,18 @@ export class LiveObjectLifecycleController<TEdgeWall = unknown> {
     dormant: boolean,
   ): void {
     this.options.applySwitchBlockStates(loadedRoom);
-    if (dormant) {
-      for (const liveObject of loadedRoom.liveObjects) {
-        if (!isSwitchBlockObjectId(liveObject.config.id)) continue;
+    for (const liveObject of loadedRoom.liveObjects) {
+      if (!isSwitchBlockObjectId(liveObject.config.id)) continue;
+      if (liveObject.rhythmBeatDivision != null) {
+        const enabled = isSwitchBlockInitiallyActive(liveObject.config.id);
+        const body = liveObject.sprite.body as ArcadeObjectBody | null;
+        if (body) {
+          body.enable = enabled;
+          if (enabled && 'updateFromGameObject' in body) body.updateFromGameObject();
+        }
+        liveObject.sprite.setAlpha(enabled ? 1 : 0.16);
+      }
+      if (dormant) {
         this.captureFinalizedDormantBodyState(liveObject.sprite);
       }
     }
