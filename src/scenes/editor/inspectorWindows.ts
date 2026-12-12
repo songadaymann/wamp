@@ -4,6 +4,8 @@ export const INSPECTOR_WINDOWS_RESET_EVENT = 'wamp-inspector-windows-reset';
 export interface InspectorWindowSource {
   visible: boolean;
   ballVisible: boolean;
+  rhythmVisible: boolean;
+  noteVisible: boolean;
   triangleVisible: boolean;
   npcVisible: boolean;
   swordsmanVisible: boolean;
@@ -18,6 +20,8 @@ export function inspectorWindowLabel(
 ): { kind: string; title: string } | null {
   if (!state.visible) return null;
   if (state.ballVisible) return { kind: 'ball', title: 'Ball options' };
+  if (state.rhythmVisible) return { kind: 'rhythm', title: 'Rhythm options' };
+  if (state.noteVisible) return { kind: 'note', title: 'Note options' };
   if (state.triangleVisible) return { kind: 'triangle', title: 'Triangle options' };
   if (state.npcVisible) return { kind: 'npc', title: 'NPC options' };
   if (state.swordsmanVisible) return { kind: 'swordsman', title: 'Sword Hunter options' };

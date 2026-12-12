@@ -378,7 +378,7 @@ export class LiveObjectTriggerController<TEdgeWall = unknown> {
       return;
     }
 
-    if (!loadedRoom.liveObjects.some((liveObject) => isSwitchBlockObjectId(liveObject.config.id))) {
+    if (!loadedRoom.liveObjects.some((liveObject) => isSwitchBlockObjectId(liveObject.config.id) && liveObject.rhythmBeatDivision == null)) {
       switchObject.runtime.cooldownUntil = now + BLOCK_SWITCH_COOLDOWN_MS;
       this.options.showTransientStatus('No switch blocks in this room.');
       return;
@@ -485,7 +485,7 @@ export class LiveObjectTriggerController<TEdgeWall = unknown> {
         continue;
       }
 
-      if (!isSwitchBlockObjectId(liveObject.config.id)) {
+      if (!isSwitchBlockObjectId(liveObject.config.id) || liveObject.rhythmBeatDivision != null) {
         continue;
       }
 

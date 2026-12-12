@@ -8,6 +8,7 @@ import type { SwordsmanDefeatMode, SwordsmanObjectiveMode } from '../../enemies/
 import Phaser from 'phaser';
 import { canConfigureCoopPlate, isCoopPressurePlate } from '../../placedObjects/coopPressurePlates';
 import {
+  BOUNCE_PAD_OBJECT_ID,
   canPlacedObjectBeContainer,
   canPlacedObjectBeLinkedObjectTarget,
   canPlacedObjectBePressurePlateTarget,
@@ -18,7 +19,10 @@ import {
   ROOM_HEIGHT,
   editorState, updateEditorState,
   isMovingPlatformEndpointObjectId,
+  isSwitchBlockObjectId,
+  type MusicalNoteInstrument,
   type PlacedObject,
+  type RhythmBeatDivision,
 } from '../../config';
 import {
   cloneCourseSnapshot,
@@ -52,6 +56,8 @@ import { captureTriangleStamp, triangleStampStatus } from '../editor/triangleSta
 import {
   buildBallInspectorState,
   buildContainerInspectorState,
+  buildNoteBlockInspectorState,
+  buildRhythmBlockInspectorState,
   canStoreEditorContainerContents,
   buildPressurePlateInspectorState,
   buildTriangleInspectorState,
@@ -123,7 +129,10 @@ export class CourseEditorObjectInspectorController {
   private pressurePlateStatusText: string | null = null;
   private focusedContainerInstanceId: string | null = null;
   private containerStatusText: string | null = null;
-  private pinnedInspector: { kind: 'pressure' | 'container' | 'actor' | 'ball' | 'triangle'; instanceId: string } | null = null;
+  private pinnedInspector: {
+    kind: 'pressure' | 'container' | 'actor' | 'ball' | 'rhythm' | 'note' | 'triangle';
+    instanceId: string;
+  } | null = null;
   /** Survives paint-mode pin clears so tile-fill edits still land on the last ramp. */
   private lastTriangleInstanceId: string | null = null;
 
@@ -328,6 +337,18 @@ export class CourseEditorObjectInspectorController {
     this.editFocusedUtility('ball', (runtime, id) => runtime.utilityEdits.setRollingBallPushable(id, enabled));
   }
 
+  setFocusedRhythmBeatDivision(division: RhythmBeatDivision | null): void {
+    this.editFocusedUtility('rhythm', (runtime, id) => runtime.utilityEdits.setRhythmBeatDivision(id, division));
+  }
+
+  setFocusedNoteScaleDegree(degree: number | null): void {
+    this.editFocusedUtility('note', (runtime, id) => runtime.utilityEdits.setNoteScaleDegree(id, degree));
+  }
+
+  setFocusedNoteInstrument(instrument: MusicalNoteInstrument | null): void {
+    this.editFocusedUtility('note', (runtime, id) => runtime.utilityEdits.setNoteInstrument(id, instrument));
+  }
+
   setFocusedTriangleTileFill(enabled: boolean): void {
     const ref = this.getTriangleTileSyncTarget();
     if (!enabled && !canTurnOffTriangleLayer(activeTriangleLayers(ref?.placed ?? null), 'tile')) {
@@ -424,7 +445,7 @@ export class CourseEditorObjectInspectorController {
   }
 
   private editFocusedUtility(
-    kind: 'ball' | 'triangle',
+    kind: 'ball' | 'rhythm' | 'note' | 'triangle',
     edit: (runtime: EditorEditRuntime, instanceId: string) => boolean,
   ): void {
     if (this.pinnedInspector?.kind !== kind) return;
@@ -516,6 +537,7 @@ export class CourseEditorObjectInspectorController {
   }
 
   handleUtilityPrimaryAction(slice: CourseInspectorRoomSlice, worldX: number, worldY: number): boolean {
+    if (editorState.activeTool === 'eraser') return false;
     if (isTriangleEditorTool()) return this.handleTriangleToolAction(slice, worldX, worldY);
     const triangle = slice.runtime.findPlacedObjectAt(worldX, worldY, (placed) => isTrianglePieceObjectId(placed.id));
     if (triangle?.instanceId) {
@@ -531,6 +553,20 @@ export class CourseEditorObjectInspectorController {
     if (ball?.instanceId) {
       this.clearTransientState();
       this.pinInspector('ball', ball.instanceId);
+      this.renderInspectorUi();
+      return true;
+    }
+    const rhythm = slice.runtime.findPlacedObjectAt(worldX, worldY, (placed) => isSwitchBlockObjectId(placed.id));
+    if (rhythm?.instanceId) {
+      this.clearTransientState();
+      this.pinInspector('rhythm', rhythm.instanceId);
+      this.renderInspectorUi();
+      return true;
+    }
+    const note = slice.runtime.findPlacedObjectAt(worldX, worldY, (placed) => placed.id === BOUNCE_PAD_OBJECT_ID);
+    if (note?.instanceId) {
+      this.clearTransientState();
+      this.pinInspector('note', note.instanceId);
       this.renderInspectorUi();
       return true;
     }
@@ -555,6 +591,18 @@ export class CourseEditorObjectInspectorController {
         this.rememberTriangleInstance(placed.instanceId);
       }
       this.pinInspector(isTrianglePieceObjectId(placed.id) ? 'triangle' : 'ball', placed.instanceId);
+      this.renderInspectorUi();
+      return true;
+    }
+    if (placed?.instanceId && isSwitchBlockObjectId(placed.id)) {
+      this.clearTransientState();
+      this.pinInspector('rhythm', placed.instanceId);
+      this.renderInspectorUi();
+      return true;
+    }
+    if (placed?.instanceId && placed.id === BOUNCE_PAD_OBJECT_ID) {
+      this.clearTransientState();
+      this.pinInspector('note', placed.instanceId);
       this.renderInspectorUi();
       return true;
     }
@@ -719,7 +767,10 @@ export class CourseEditorObjectInspectorController {
     this.renderInspectorUi();
   }
 
-  private pinInspector(kind: 'pressure' | 'container' | 'actor' | 'ball' | 'triangle', instanceId: string): void {
+  private pinInspector(
+    kind: 'pressure' | 'container' | 'actor' | 'ball' | 'rhythm' | 'note' | 'triangle',
+    instanceId: string,
+  ): void {
     this.pinnedInspector = { kind, instanceId };
   }
 
@@ -1035,11 +1086,22 @@ export class CourseEditorObjectInspectorController {
       return;
     }
 
-    if (this.pinnedInspector?.kind === 'ball' || this.pinnedInspector?.kind === 'triangle') {
+    if (
+      this.pinnedInspector?.kind === 'ball'
+      || this.pinnedInspector?.kind === 'rhythm'
+      || this.pinnedInspector?.kind === 'note'
+      || this.pinnedInspector?.kind === 'triangle'
+    ) {
       const ref = this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId);
-      const state = this.pinnedInspector.kind === 'ball'
-        ? (ref ? buildBallInspectorState(ref.placed) : null)
-        : (ref ? buildTriangleInspectorState(ref.placed) : null);
+      const state = !ref
+        ? null
+        : this.pinnedInspector.kind === 'ball'
+          ? buildBallInspectorState(ref.placed)
+          : this.pinnedInspector.kind === 'rhythm'
+            ? buildRhythmBlockInspectorState(ref.placed)
+            : this.pinnedInspector.kind === 'note'
+              ? buildNoteBlockInspectorState(ref.placed)
+              : buildTriangleInspectorState(ref.placed);
       if (state && editorState.paletteMode === 'objects') { render(state); return; }
       this.pinnedInspector = null;
     }

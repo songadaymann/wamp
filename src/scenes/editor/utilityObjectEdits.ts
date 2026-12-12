@@ -1,14 +1,21 @@
 import {
+  BOUNCE_PAD_OBJECT_ID,
   TILE_SIZE,
   editorState,
   getObjectPlacementPointForTile,
   createPlacedObjectInstanceId,
   isRollingBallObjectId,
+  isSwitchBlockObjectId,
   isTrianglePieceObjectId,
+  normalizeNoteInstrument,
+  normalizeNoteScaleDegree,
+  normalizeRhythmBeatDivision,
   rollingBallSettingsFromGraphic,
   normalizeRollingBallWeight,
   type GameObjectConfig,
+  type MusicalNoteInstrument,
   type PlacedObject,
+  type RhythmBeatDivision,
 } from '../../config';
 import {
   DEFAULT_TRIANGLE_FILL,
@@ -127,6 +134,9 @@ export function createEditorPlacedObject(objectConfig: GameObjectConfig, tileX: 
         }),
     triangleStrokeOn: triangle ? editorState.triangleStampStrokeOn : null,
     triangleBackgroundOn: triangle ? editorState.triangleStampBackgroundOn : null,
+    rhythmBeatDivision: null,
+    noteScaleDegree: null,
+    noteInstrument: null,
   };
 }
 
@@ -181,6 +191,31 @@ export class UtilityObjectEditor {
 
   setRollingBallPushable(instanceId: string, enabled: boolean): boolean {
     return this.updateUtilityObject(instanceId, isRollingBallObjectId, (placed) => ({ ...placed, ballPushable: enabled }));
+  }
+
+  setRhythmBeatDivision(instanceId: string, division: RhythmBeatDivision | null): boolean {
+    const normalized = normalizeRhythmBeatDivision(division);
+    return this.updateUtilityObject(instanceId, isSwitchBlockObjectId, (placed) => ({
+      ...placed,
+      rhythmBeatDivision: normalized,
+    }));
+  }
+
+  setNoteScaleDegree(instanceId: string, degree: number | null): boolean {
+    const normalized = normalizeNoteScaleDegree(degree);
+    return this.updateUtilityObject(instanceId, (id) => id === BOUNCE_PAD_OBJECT_ID, (placed) => ({
+      ...placed,
+      noteScaleDegree: normalized,
+      noteInstrument: normalized === null ? null : (normalizeNoteInstrument(placed.noteInstrument) ?? 'triangle'),
+    }));
+  }
+
+  setNoteInstrument(instanceId: string, instrument: MusicalNoteInstrument | null): boolean {
+    const normalized = normalizeNoteInstrument(instrument);
+    return this.updateUtilityObject(instanceId, (id) => id === BOUNCE_PAD_OBJECT_ID, (placed) => ({
+      ...placed,
+      noteInstrument: normalizeNoteScaleDegree(placed.noteScaleDegree) === null ? null : (normalized ?? 'triangle'),
+    }));
   }
 
   setTriangleTiles(instanceId: string, fields: TriangleTileFields): boolean {

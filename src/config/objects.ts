@@ -679,6 +679,11 @@ export function getObjectFrameSourceRect(
   };
 }
 
+export type RhythmBeatDivision = 1 | 2 | 4;
+export type MusicalNoteInstrument = 'square' | 'triangle' | 'saw';
+export const BOUNCE_PAD_OBJECT_ID = 'bounce_pad' as const;
+const NOTE_SCALE_DEGREE_MAX = 14;
+
 // ── Placed Object Instance ──
 export interface PlacedObject {
   id: string;        // GameObjectConfig.id
@@ -723,6 +728,46 @@ export interface PlacedObject {
   triangleTileFlipX?: 'off' | 'on' | 'rand' | null;
   triangleTileFlipY?: 'off' | 'on' | 'rand' | null;
   triangleTileGids?: number[] | null;
+  rhythmBeatDivision?: RhythmBeatDivision | null;
+  noteScaleDegree?: number | null;
+  noteInstrument?: MusicalNoteInstrument | null;
+}
+
+export function normalizeRhythmBeatDivision(value: unknown): RhythmBeatDivision | null {
+  return value === 1 || value === 2 || value === 4 ? value : null;
+}
+
+export function normalizeNoteScaleDegree(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= NOTE_SCALE_DEGREE_MAX
+    ? value
+    : null;
+}
+
+export function normalizeNoteInstrument(value: unknown): MusicalNoteInstrument | null {
+  return value === 'square' || value === 'triangle' || value === 'saw' ? value : null;
+}
+
+export function getPlacedRhythmBeatDivision(
+  placed: Pick<PlacedObject, 'id' | 'rhythmBeatDivision'> | null | undefined,
+): RhythmBeatDivision | null {
+  return placed && isSwitchBlockObjectId(placed.id)
+    ? normalizeRhythmBeatDivision(placed.rhythmBeatDivision)
+    : null;
+}
+
+export function getPlacedNoteScaleDegree(
+  placed: Pick<PlacedObject, 'id' | 'noteScaleDegree'> | null | undefined,
+): number | null {
+  return placed && placed.id === BOUNCE_PAD_OBJECT_ID
+    ? normalizeNoteScaleDegree(placed.noteScaleDegree)
+    : null;
+}
+
+export function getPlacedNoteInstrument(
+  placed: Pick<PlacedObject, 'id' | 'noteScaleDegree' | 'noteInstrument'> | null | undefined,
+): MusicalNoteInstrument | null {
+  if (!placed || getPlacedNoteScaleDegree(placed) === null) return null;
+  return normalizeNoteInstrument(placed.noteInstrument) ?? 'triangle';
 }
 
 export function getPlacedObjectLayer(

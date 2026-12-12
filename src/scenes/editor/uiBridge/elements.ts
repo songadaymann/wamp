@@ -199,6 +199,16 @@ export interface EditorUiElements {
   ballHurtFriendliesCheckbox: HTMLInputElement | null;
   ballHurtPlayerCheckbox: HTMLInputElement | null;
   ballPushableCheckbox: HTMLInputElement | null;
+  rhythmPanel: HTMLElement | null;
+  rhythmStatus: HTMLElement | null;
+  rhythmBeatDivisionSelect: HTMLSelectElement | null;
+  notePanel: HTMLElement | null;
+  noteStatus: HTMLElement | null;
+  noteScaleDegreeSelect: HTMLSelectElement | null;
+  noteInstrumentRow: HTMLElement | null;
+  noteInstrumentSelect: HTMLSelectElement | null;
+  noteAuditionRow: HTMLElement | null;
+  noteAuditionButton: HTMLButtonElement | null;
   trianglePanel: HTMLElement | null;
   triangleStatus: HTMLElement | null;
   triangleModeButtons: HTMLButtonElement[];
@@ -448,6 +458,16 @@ export function lookupEditorUiElements(doc: Document): EditorUiElements {
     ballHurtFriendliesCheckbox: byId<HTMLInputElement>(doc, 'ball-hurt-friendlies-checkbox'),
     ballHurtPlayerCheckbox: byId<HTMLInputElement>(doc, 'ball-hurt-player-checkbox'),
     ballPushableCheckbox: byId<HTMLInputElement>(doc, 'ball-pushable-checkbox'),
+    rhythmPanel: byId<HTMLElement>(doc, 'rhythm-block-panel'),
+    rhythmStatus: byId<HTMLElement>(doc, 'rhythm-block-status'),
+    rhythmBeatDivisionSelect: byId<HTMLSelectElement>(doc, 'rhythm-beat-division-select'),
+    notePanel: byId<HTMLElement>(doc, 'note-block-panel'),
+    noteStatus: byId<HTMLElement>(doc, 'note-block-status'),
+    noteScaleDegreeSelect: byId<HTMLSelectElement>(doc, 'note-scale-degree-select'),
+    noteInstrumentRow: byId<HTMLElement>(doc, 'note-instrument-row'),
+    noteInstrumentSelect: byId<HTMLSelectElement>(doc, 'note-instrument-select'),
+    noteAuditionRow: byId<HTMLElement>(doc, 'note-audition-row'),
+    noteAuditionButton: byId<HTMLButtonElement>(doc, 'btn-note-audition'),
     trianglePanel: byId<HTMLElement>(doc, 'triangle-panel'),
     triangleStatus: byId<HTMLElement>(doc, 'triangle-status'),
     triangleModeButtons: all<HTMLButtonElement>(doc, '[data-triangle-mode]'),

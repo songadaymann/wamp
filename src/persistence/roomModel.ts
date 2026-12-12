@@ -12,11 +12,16 @@ import {
   canPlacedObjectTriggerOtherObjects,
   canPlacedObjectUseObjectLink,
   decodeTileDataValue,
+  getPlacedNoteInstrument,
+  getPlacedNoteScaleDegree,
   getPlacedObjectInstanceId,
+  getPlacedRhythmBeatDivision,
   getObjectById,
   placedObjectContributesToCategory,
   type LayerName,
+  type MusicalNoteInstrument,
   type PlacedObject,
+  type RhythmBeatDivision,
 } from '../config';
 import { normalizePlacedRollingBall } from '../config/rollingBall';
 import { normalizePlacedTriangle } from '../config/trianglePiece';
@@ -724,11 +729,15 @@ function utilityObjectFields(placed: {
   triangleTileGids?: readonly number[] | null;
   triangleStrokeOn?: boolean | null;
   triangleBackgroundOn?: boolean | null;
+  rhythmBeatDivision?: RhythmBeatDivision | null;
+  noteScaleDegree?: number | null;
+  noteInstrument?: MusicalNoteInstrument | null;
 }) {
   const ball = typeof placed.id === 'string' ? normalizePlacedRollingBall({ ...placed, id: placed.id }) : null;
   const triangle = typeof placed.id === 'string' && typeof placed.x === 'number' && typeof placed.y === 'number'
     ? normalizePlacedTriangle({ ...placed, id: placed.id, x: placed.x, y: placed.y })
     : null;
+  const typed = typeof placed.id === 'string' ? { ...placed, id: placed.id } : null;
   return {
     ballGraphic: ball?.graphicId ?? null,
     ballWeight: ball?.weight ?? null,
@@ -748,6 +757,9 @@ function utilityObjectFields(placed: {
     triangleTileGids: triangle ? triangle.tiles.gids : null,
     triangleStrokeOn: triangle ? triangle.strokeOn : null,
     triangleBackgroundOn: triangle ? triangle.backgroundOn : null,
+    rhythmBeatDivision: getPlacedRhythmBeatDivision(typed),
+    noteScaleDegree: getPlacedNoteScaleDegree(typed),
+    noteInstrument: getPlacedNoteInstrument(typed),
   };
 }
 

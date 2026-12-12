@@ -1,3 +1,5 @@
+import type { MusicalNoteInstrument, RhythmBeatDivision } from '../../config';
+
 interface UtilityInspectorTarget {
   setFocusedBallGraphic(graphicId: string): void;
   setFocusedBallWeight(weight: number): void;
@@ -5,6 +7,9 @@ interface UtilityInspectorTarget {
   setFocusedBallHurtFriendlies(enabled: boolean): void;
   setFocusedBallHurtPlayer(enabled: boolean): void;
   setFocusedBallPushable(enabled: boolean): void;
+  setFocusedRhythmBeatDivision(division: RhythmBeatDivision | null): void;
+  setFocusedNoteScaleDegree(degree: number | null): void;
+  setFocusedNoteInstrument(instrument: MusicalNoteInstrument | null): void;
   setFocusedTriangleFill(color: string): void;
   setFocusedTriangleTileFill(enabled: boolean): void;
   setFocusedTriangleSlopeOnly(enabled: boolean): void;
@@ -24,6 +29,9 @@ export function utilityInspectorCallbacks(inspector: UtilityInspectorTarget) {
     onSetFocusedBallHurtFriendlies: (enabled: boolean) => inspector.setFocusedBallHurtFriendlies(enabled),
     onSetFocusedBallHurtPlayer: (enabled: boolean) => inspector.setFocusedBallHurtPlayer(enabled),
     onSetFocusedBallPushable: (enabled: boolean) => inspector.setFocusedBallPushable(enabled),
+    onSetFocusedRhythmBeatDivision: (division: RhythmBeatDivision | null) => inspector.setFocusedRhythmBeatDivision(division),
+    onSetFocusedNoteScaleDegree: (degree: number | null) => inspector.setFocusedNoteScaleDegree(degree),
+    onSetFocusedNoteInstrument: (instrument: MusicalNoteInstrument | null) => inspector.setFocusedNoteInstrument(instrument),
     onSetFocusedTriangleFill: (color: string) => inspector.setFocusedTriangleFill(color),
     onSetFocusedTriangleTileFill: (enabled: boolean) => inspector.setFocusedTriangleTileFill(enabled),
     onSetFocusedTriangleSlopeOnly: (enabled: boolean) => inspector.setFocusedTriangleSlopeOnly(enabled),

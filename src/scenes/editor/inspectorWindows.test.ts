@@ -4,6 +4,8 @@ import { inspectorWindowLabel, type InspectorWindowSource } from './inspectorWin
 const closed: InspectorWindowSource = {
   visible: false,
   ballVisible: false,
+  rhythmVisible: false,
+  noteVisible: false,
   triangleVisible: false,
   npcVisible: false,
   swordsmanVisible: false,
@@ -19,6 +21,14 @@ describe('inspector option windows', () => {
     expect(inspectorWindowLabel({ ...closed, visible: true, ballVisible: true })).toEqual({
       kind: 'ball',
       title: 'Ball options',
+    });
+    expect(inspectorWindowLabel({ ...closed, visible: true, rhythmVisible: true })).toEqual({
+      kind: 'rhythm',
+      title: 'Rhythm options',
+    });
+    expect(inspectorWindowLabel({ ...closed, visible: true, noteVisible: true })).toEqual({
+      kind: 'note',
+      title: 'Note options',
     });
     expect(inspectorWindowLabel({
       ...closed,
