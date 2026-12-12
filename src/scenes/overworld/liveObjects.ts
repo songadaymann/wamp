@@ -172,6 +172,7 @@ interface OverworldLiveObjectControllerOptions<TEdgeWall = unknown> {
   isPlayerClimbingLadder: () => boolean;
   isLadderDropRequested: () => boolean;
   isPlayerButtStomping: () => boolean;
+  isPlayerCrouching?: () => boolean;
   handlePlayerButtStompImpact: (bounceVelocity: number) => void;
   getCurrentTime: () => number;
   addScore: (delta: number) => void;
@@ -190,53 +191,23 @@ interface OverworldLiveObjectControllerOptions<TEdgeWall = unknown> {
   onHealingCollected?: () => boolean;
   onLostSongCollected?: (roomId: string) => void;
   isLostSongGhosted?: (roomId: string) => boolean;
-  onEnemyDefeated: (event: {
-    roomId: string;
-    roomCoordinates: RoomCoordinates;
-    enemyName: string;
-    instanceId: string | null;
-    x: number;
-    y: number;
-  }) => boolean;
-  onNpcDefeated: (event: {
-    roomId: string;
-    roomCoordinates: RoomCoordinates;
-    npcName: string;
-    instanceId: string | null;
-    x: number;
-    y: number;
-  }) => void;
-  onCollectibleCollected: (event: {
-    roomId: string;
-    roomCoordinates: RoomCoordinates;
-    instanceId: string | null;
-    x: number;
-    y: number;
-  }) => void;
-  onEnemyCollectibleCollected: (event: {
-    roomId: string;
-    roomCoordinates: RoomCoordinates;
-    instanceId: string | null;
-    x: number;
-    y: number;
-  }) => void;
+  onEnemyDefeated: (event: { roomId: string; roomCoordinates: RoomCoordinates; enemyName: string; instanceId: string | null; x: number; y: number }) => boolean;
+  onNpcDefeated: (event: { roomId: string; roomCoordinates: RoomCoordinates; npcName: string; instanceId: string | null; x: number; y: number }) => void;
+  onCollectibleCollected: (event: { roomId: string; roomCoordinates: RoomCoordinates; instanceId: string | null; x: number; y: number }) => void;
+  onEnemyCollectibleCollected: (event: { roomId: string; roomCoordinates: RoomCoordinates; instanceId: string | null; x: number; y: number }) => void;
   onLiveObjectRemoved: (event: LiveObjectRemovedEvent) => void;
   onRoomSwitchStateChanged: (event: LiveObjectSwitchStateChangedEvent) => void;
   playRoomSfx: (cue: SfxCue, roomCoordinates: RoomCoordinates) => void;
   playEnemyKillFx: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
-  playCollectFx: (
-    x: number,
-    y: number,
-    scoreDelta: number,
-    roomCoordinates: RoomCoordinates,
-    cue?: SfxCue
-  ) => void;
-  playBounceFx: (
-    x: number,
-    y: number,
-    roomCoordinates: RoomCoordinates,
-    cue?: SfxCue | null
-  ) => void;
+  playBossHitFx?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  playBossPhase2Fx?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  playBossDefeatFx?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  onRollingBallCrush?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  playBallImpactFx?: (x: number, y: number, impactSpeed: number, roomCoordinates: RoomCoordinates) => void;
+  playBallRollDustFx?: (x: number, y: number, speed: number, roomCoordinates: RoomCoordinates) => void;
+  playSlopeSlideDustFx?: (x: number, y: number, slideDir: number) => void;
+  playCollectFx: (x: number, y: number, scoreDelta: number, roomCoordinates: RoomCoordinates, cue?: SfxCue) => void;
+  playBounceFx: (x: number, y: number, roomCoordinates: RoomCoordinates, cue?: SfxCue | null) => void;
   playBombExplosionFx: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
 }
 
@@ -409,6 +380,10 @@ export class OverworldLiveObjectController<TEdgeWall = unknown> {
       getEnemyStompBounceVelocity: this.options.getEnemyStompBounceVelocity,
       playEnemyStompImpact: this.options.playEnemyStompImpact,
       playEnemyKillFx: this.options.playEnemyKillFx,
+      playBossHitFx: this.options.playBossHitFx,
+      playBossPhase2Fx: this.options.playBossPhase2Fx,
+      playBossDefeatFx: this.options.playBossDefeatFx,
+      onRollingBallCrush: this.options.onRollingBallCrush,
       playBounceFx: this.options.playBounceFx,
       showTransientStatus: this.options.showTransientStatus,
       handlePlayerDeath: this.options.handlePlayerDeath,

@@ -241,6 +241,8 @@ export function steepSlopeMotion(input: {
   deltaSeconds: number;
   /** Butt-stomp slide. Applies on a 45 degree floor and anything steeper. */
   forceSlide?: boolean;
+  /** Optional downhill speed override for active crouch slope-sliding. */
+  slideSpeedOverride?: number;
   verticalVelocity?: number;
 }): SteepSlopeMotion | null {
   const steep = isFloorTriangle(input.legY) && isSteepTriangle(input.legX, input.legY);
@@ -253,7 +255,13 @@ export function steepSlopeMotion(input: {
   if (!steep && (input.verticalVelocity ?? 0) < -40 && delta < 0) return null;
   if (steep && Math.abs(input.feetY - input.anchorY) <= 6) return null;
 
-  const slide = slopeSlideVelocity(input.legX, input.legY);
+  const baseSlide = slopeSlideVelocity(input.legX, input.legY);
+  const speedScale = input.slideSpeedOverride !== undefined && input.slideSpeedOverride > TRIANGLE_SLIDE_SPEED
+    ? input.slideSpeedOverride / TRIANGLE_SLIDE_SPEED
+    : 1;
+  const slide = speedScale === 1
+    ? baseSlide
+    : { x: baseSlide.x * speedScale, y: baseSlide.y * speedScale };
   const downhill = Math.sign(slide.x) || 1;
   let dx = input.traveledX * downhill < 0 ? -input.traveledX : 0;
   let dy = input.traveledY < 0 ? -input.traveledY : 0;

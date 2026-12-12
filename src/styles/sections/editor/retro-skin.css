@@ -720,12 +720,60 @@
   body[data-app-mode='editor'] #sidebar .layer-info-tooltip,
   body[data-app-mode='editor'] #palette-tooltip,
   body[data-app-mode='editor'] #sidebar .pressure-plate-panel,
-  body[data-app-mode='editor'] #sidebar #container-contents-panel {
+  body[data-app-mode='editor'] #sidebar #container-contents-panel,
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) {
     border: 2px solid var(--editor-retro-blue);
     border-radius: 0;
     background: var(--editor-retro-paper);
     color: var(--editor-retro-ink);
     box-shadow: 3px 3px 0 var(--editor-retro-shadow);
+    font-family: var(--editor-ui-font);
+  }
+
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .section-label,
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .goal-control-label,
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .goal-input-help {
+    color: var(--editor-retro-blue-deep);
+    font-family: var(--editor-ui-font);
+  }
+
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .goal-context-note {
+    border: 2px solid var(--editor-retro-shadow);
+    border-radius: 0;
+    background: var(--editor-retro-blue);
+    color: var(--wamp-black);
+    font-family: var(--editor-ui-font);
+    box-shadow: 2px 2px 0 var(--editor-retro-shadow);
+  }
+
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .bar-btn {
+    border: 2px solid var(--editor-retro-shadow);
+    border-radius: 0;
+    background: var(--button-background, var(--editor-retro-blue));
+    color: var(--button-foreground, var(--wamp-black));
+    box-shadow: 2px 2px 0 var(--editor-retro-shadow);
+    font-family: var(--editor-ui-font);
+  }
+
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .bar-btn.active {
+    background: var(--editor-retro-green);
+    color: var(--editor-retro-cream);
+  }
+
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .bar-btn:disabled,
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .bar-btn[aria-disabled='true'] {
+    background: var(--wamp-disabled-surface);
+    border-color: var(--wamp-disabled-border);
+    color: var(--wamp-disabled-text);
+    box-shadow: none;
+  }
+
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) select,
+  body[data-app-mode='editor'] #editor-inspector .pressure-plate-panel:not(#swordsman-objective-panel, #police-behavior-panel, #enemy-boss-panel) .goal-input {
+    border: 2px solid var(--editor-retro-blue-deep);
+    border-radius: 0;
+    background: var(--wamp-ink);
+    color: var(--editor-retro-cream);
     font-family: var(--editor-ui-font);
   }
 

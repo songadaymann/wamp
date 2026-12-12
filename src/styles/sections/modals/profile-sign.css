@@ -11,8 +11,8 @@
     gap: 10px;
     width: 100%;
     padding: 12px;
-    border: 1px solid rgba(243, 238, 226, 0.08);
-    border-radius: 14px;
+    border: 2px solid var(--wamp-ink);
+    border-radius: 0;
     background: rgba(var(--wamp-white-rgb), 0.03);
     text-align: left;
     transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
@@ -21,7 +21,7 @@
   .profile-room-card:hover,
   .profile-room-card:focus-visible {
     transform: translateY(-1px);
-    border-color: rgba(167, 201, 87, 0.4);
+    border-color: var(--wamp-green);
     background: rgba(var(--wamp-white-rgb), 0.045);
   }
 
@@ -29,9 +29,9 @@
     position: relative;
     overflow: hidden;
     aspect-ratio: 18 / 10;
-    border-radius: 10px;
-    border: 1px solid rgba(243, 238, 226, 0.08);
-    background: linear-gradient(180deg, rgba(18, 21, 28, 0.92), rgba(10, 12, 18, 0.96));
+    border-radius: 0;
+    border: 2px solid var(--wamp-ink);
+    background: var(--wamp-ink);
   }
 
   .profile-room-preview-image,

@@ -63,7 +63,7 @@ export class OverworldGameFeelController {
     return merged;
   }
 
-  hitstop(): void {
+  hitstop(durationMs = KILL_HITSTOP_MS): void {
     if (!this.host.canApplyFeedback() || this.host.isPvpActive() || this.isDeathPending()) return;
     this.cancelTimer();
     this.phase = 'hitstop';
@@ -71,7 +71,7 @@ export class OverworldGameFeelController {
     const startedAt = performance.now();
     this.lastHitstop = { startedAt, completedAt: null, heldMs: null };
     this.pausePhysics();
-    this.schedule(KILL_HITSTOP_MS, () => {
+    this.schedule(Math.max(16, durationMs), () => {
       const completedAt = performance.now();
       this.lastHitstop = { startedAt, completedAt, heldMs: completedAt - startedAt };
       this.phase = 'none';

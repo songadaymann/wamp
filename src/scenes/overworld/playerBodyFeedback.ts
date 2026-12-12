@@ -13,7 +13,7 @@ interface BodyFeedbackSample {
 export class PlayerBodyFeedback {
   private previous: BodyFeedbackSample | null = null;
   private apex: number | null = null;
-  private pulse: { startedAt: number; duration: number; amount: number } | null = null;
+  private pulse: { startedAt: number; duration: number; amount: number; explicit?: boolean } | null = null;
   private lastLanding: { from: number; to: number; distance: number } | null = null;
 
   reset(): void {
@@ -29,13 +29,23 @@ export class PlayerBodyFeedback {
       lastLanding: this.lastLanding ? { ...this.lastLanding } : null };
   }
 
+  triggerPulse(now: number, amount: number, durationMs: number): void {
+    if (!Number.isFinite(amount) || !Number.isFinite(durationMs) || durationMs <= 0) {
+      return;
+    }
+    this.pulse = { startedAt: now, duration: durationMs, amount, explicit: true };
+  }
+
   sample(input: BodyFeedbackSample): { landed: boolean; scaleX: number; scaleY: number } {
     const previous = this.previous;
     const continuous = previous !== null && previous.gravityDirection === input.gravityDirection;
     let landed = false;
+    const hasActiveExplicitPulse = Boolean(
+      this.pulse?.explicit && input.now - this.pulse.startedAt < this.pulse.duration,
+    );
     if (!continuous || input.climbing || previous?.climbing) {
       this.apex = input.positionAlongGravity;
-      this.pulse = null;
+      if (!hasActiveExplicitPulse) this.pulse = null;
     } else {
       this.apex = Math.min(this.apex ?? input.positionAlongGravity, input.positionAlongGravity);
       landed = input.grounded && !previous.grounded
@@ -46,9 +56,12 @@ export class PlayerBodyFeedback {
         const from = this.apex ?? input.positionAlongGravity;
         this.lastLanding = { from, to: input.positionAlongGravity,
           distance: input.positionAlongGravity - from };
-        this.pulse = { startedAt: input.now, duration: 90, amount: -0.12 };
+        if (!hasActiveExplicitPulse) {
+          this.pulse = { startedAt: input.now, duration: 90, amount: -0.12 };
+        }
+      } else if (beganRising && !hasActiveExplicitPulse) {
+        this.pulse = { startedAt: input.now, duration: 80, amount: 0.12 };
       }
-      else if (beganRising) this.pulse = { startedAt: input.now, duration: 80, amount: 0.12 };
     }
     if (input.grounded) this.apex = input.positionAlongGravity;
     this.previous = { ...input };

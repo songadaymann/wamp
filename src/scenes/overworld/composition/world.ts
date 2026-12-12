@@ -23,6 +23,7 @@ import { gameplayNow } from '../gameplayClock';
 import type { LoadedRoomObject } from '../liveObjects';
 import { OverworldLiveObjectController } from '../liveObjects';
 import { createPortalTargetRoomPreparationAdapter, OverworldPortalObjectController } from '../portalObjects';
+import { OverworldRoomAtmosphereController } from '../roomAtmosphere';
 import { OverworldRoomAudioController } from '../roomAudio';
 import { OverworldRoomMusicPlaybackController } from '../roomMusicPlaybackController';
 import { OverworldRoomTransitionController } from '../roomTransition';
@@ -97,6 +98,35 @@ export function createWeatherController(host: Pick<OverworldCompositionPorts, 's
   });
 }
 
+export function createRoomAtmosphereController(
+  host: Pick<OverworldCompositionPorts,
+    | 'mode' | 'player' | 'playerBody' | 'PLAYER_HEIGHT'
+    | 'currentRoomCoordinates' | 'getRoomSnapshotViewForCoordinates'
+    | 'loadedFullRoomsById' | 'getRoomOrigin' | 'getCellStateAt'
+    | 'presenceController' | 'pvpInstanceRenderer'
+    | 'lightingController' | 'weatherController'
+    | 'specialTilesController' | 'currentGoalRun'
+  >,
+): OverworldRoomAtmosphereController<LoadedRoomObject, RoomEdgeWall> {
+  return new OverworldRoomAtmosphereController({
+    getMode: () => host.mode,
+    getPlayer: () => host.player,
+    getPlayerBody: () => host.playerBody,
+    getPlayerHeight: () => host.PLAYER_HEIGHT,
+    getCurrentRoomCoordinates: () => host.currentRoomCoordinates,
+    getRoomSnapshotViewForCoordinates: (coordinates) => host.getRoomSnapshotViewForCoordinates(coordinates),
+    getLoadedFullRoomById: (roomId) => host.loadedFullRoomsById.get(roomId) ?? null,
+    getRoomOrigin: (coordinates) => host.getRoomOrigin(coordinates),
+    getCellStateAt: (coordinates) => host.getCellStateAt(coordinates),
+    getPresenceController: () => host.presenceController,
+    getPvpInstanceRenderer: () => host.pvpInstanceRenderer,
+    getLightingController: () => host.lightingController,
+    getWeatherController: () => host.weatherController,
+    isPlayerInWater: () => host.specialTilesController?.getPlayerEnvironment().inWater ?? false,
+    getCurrentGoalRun: () => host.currentGoalRun,
+  });
+}
+
 export function createLiveObjectController(
   host: Pick<OverworldCompositionPorts,
     | 'scene' | 'BOUNCE_PAD_VELOCITY' | 'BOUNCE_PAD_COOLDOWN_MS'
@@ -119,7 +149,8 @@ export function createLiveObjectController(
     | 'sessionResetController' | 'handleEnemyDefeated' | 'handleNpcDefeated'
     | 'handleCollectibleCollected' | 'handleEnemyCollectibleCollected' | 'handleLiveObjectRemovedForMultiplayer'
     | 'handleRoomSwitchStateChangedForMultiplayer' | 'roomAudioController' | 'fxController'
-    | 'worldStreamingController'
+    | 'worldStreamingController' | 'playerPresentationController' | 'roomAtmosphereController'
+    | 'lightingController'
   >,
 ): OverworldLiveObjectController<RoomEdgeWall> {
   return new OverworldLiveObjectController({
@@ -179,6 +210,7 @@ export function createLiveObjectController(
     isPlayerClimbingLadder: () => host.movementController.isClimbingLadder(),
     isLadderDropRequested: () => host.isLadderDropRequested(),
     isPlayerButtStomping: () => host.movementController.isButtStompImpactActive(),
+    isPlayerCrouching: () => host.movementController.getPresentationState().isCrouching,
     handlePlayerButtStompImpact: (bounceVelocity) => host.movementController.handleButtStompImpact(bounceVelocity),
     getCurrentTime: () => gameplayNow(host.scene),
     addScore: (delta) => {
@@ -209,7 +241,10 @@ export function createLiveObjectController(
     enqueueBackgroundCpuWork: (label, execute, onCancelled, priority) =>
       host.worldStreamingController?.enqueueBackgroundCpuWork(label, execute, onCancelled, priority) ?? null,
     getPlayerGravityDirection: () => host.specialTilesController.getPlayerEnvironment().gravityDirection,
-    launchPlayerFromSpring: (x, y, durationMs) => host.movementController.launchFromSpring(x, y, durationMs),
+    launchPlayerFromSpring: (x, y, durationMs) => {
+      host.movementController.launchFromSpring(x, y, durationMs);
+      host.playerPresentationController?.triggerBodyPulse(0.16, 100);
+    },
     grantPlayerAirJump: () => host.movementController.grantAirJump(),
     showTransientStatus: (message) => host.showTransientStatus(message),
     handlePlayerDeath: (reason) => host.sessionResetController.handlePlayerDeath(reason),
@@ -221,12 +256,73 @@ export function createLiveObjectController(
     onRoomSwitchStateChanged: (event) => host.handleRoomSwitchStateChangedForMultiplayer(event),
     playRoomSfx: (cue, roomCoordinates) => host.roomAudioController.playRoomSfx(cue, roomCoordinates),
     playEnemyKillFx: (x, y, roomCoordinates) => {
-      host.fxController?.playEnemyKillFx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates));
+      const playback = host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates);
+      const harmonized = playback === null
+        ? null
+        : { ...(playback ?? {}), playbackRateMultiplier: host.roomAtmosphereController.nextStompPlaybackRate(gameplayNow(host.scene)) };
+      host.fxController?.playEnemyKillFx(x, y, harmonized);
       host.gameFeelController.hitstop();
     },
-    playCollectFx: (x, y, scoreDelta, roomCoordinates, cue) => host.fxController?.playCollectFx(x, y, scoreDelta, cue, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates)),
-    playBounceFx: (x, y, roomCoordinates, cue) => host.fxController?.playBounceFx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates), cue),
-    playBombExplosionFx: (x, y, roomCoordinates) => host.fxController?.playBombExplosionFx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates)),
+    playBossHitFx: (x, y, roomCoordinates) => {
+      host.fxController?.playBossHitFx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates));
+      host.gameFeelController.hitstop(35);
+      if (!prefersReducedMotion()) host.cameras.main.shake(60, 0.0025);
+    },
+    playBossPhase2Fx: (x, y, roomCoordinates) => {
+      host.fxController?.playBossPhase2Fx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates));
+      host.lightingController?.triggerFlash(x, y - 10, { radius: 88, color: 0xffad42, alpha: 0.72, durationMs: 280 });
+      host.gameFeelController.hitstop(90);
+      if (!prefersReducedMotion()) host.cameras.main.shake(160, 0.005);
+    },
+    playBossDefeatFx: (x, y, roomCoordinates) => {
+      host.fxController?.playBossDefeatFx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates));
+      host.lightingController?.triggerFlash(x, y - 12, { radius: 110, color: 0xffd27a, alpha: 0.8, durationMs: 360 });
+      host.gameFeelController.hitstop(120);
+      if (!prefersReducedMotion()) host.cameras.main.shake(220, 0.006);
+    },
+    onRollingBallCrush: (x, y, roomCoordinates) => {
+      const playback = host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates);
+      if (playback !== null) {
+        host.fxController?.playBallImpactFx(x, y, 240, playback?.volumeMultiplier ?? 1);
+        if (playback === undefined && !prefersReducedMotion()) host.cameras.main.shake(80, 0.003);
+      }
+    },
+    playBallImpactFx: (x, y, impactSpeed, roomCoordinates) => {
+      const playback = host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates);
+      if (playback !== null) {
+        host.fxController?.playBallImpactFx(x, y, impactSpeed, playback?.volumeMultiplier ?? 1);
+      }
+    },
+    playBallRollDustFx: (x, y, speed, roomCoordinates) => {
+      const playback = host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates);
+      if (playback !== null) {
+        host.fxController?.playBallRollDustFx(x, y, speed, playback?.volumeMultiplier ?? 1);
+      }
+    },
+    playSlopeSlideDustFx: (x, y, slideDir) => {
+      host.fxController?.playSlopeSlideDustFx(x, y, slideDir);
+    },
+    playCollectFx: (x, y, scoreDelta, roomCoordinates, cue) => {
+      const playback = host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates);
+      const harmonized = playback === null
+        ? null
+        : { ...(playback ?? {}), playbackRateMultiplier: host.roomAtmosphereController.nextCollectPlaybackRate(gameplayNow(host.scene)) };
+      host.fxController?.playCollectFx(x, y, scoreDelta, cue, harmonized);
+      host.lightingController?.triggerFlash(x, y - 6, { radius: 38, color: 0xffe599, alpha: 0.42, durationMs: 160 });
+    },
+    playBounceFx: (x, y, roomCoordinates, cue) => {
+      host.fxController?.playBounceFx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates), cue);
+      host.lightingController?.triggerFlash(x, y - 4, { radius: 44, color: 0x7de5ff, alpha: 0.45, durationMs: 160 });
+    },
+    playBombExplosionFx: (x, y, roomCoordinates) => {
+      const playback = host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates);
+      host.fxController?.playBombExplosionFx(x, y, playback);
+      host.lightingController?.triggerFlash(x, y - 8, { radius: 96, color: 0xffad42, alpha: 0.82, durationMs: 260 });
+      if (playback === undefined) {
+        host.gameFeelController.hitstop(60);
+        if (!prefersReducedMotion()) host.cameras.main.shake(180, 0.006);
+      }
+    },
   });
 }
 

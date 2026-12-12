@@ -138,6 +138,15 @@ type PlaybackRequestDebugEntry = {
   errorMessage?: string;
 };
 
+import type { RoomMusicBeatClockInfo } from './beatClock';
+import {
+  INTENSITY_DRUMS_BOOST,
+  RoomMusicMasterEffects,
+  type MusicDuckChannel,
+} from './masterEffects';
+
+export type { MusicDuckChannel };
+
 const IMMEDIATE_FADE_DURATION_SEC = 0.12;
 const GLOBAL_MUSIC_VOLUME_MULTIPLIER = 0.6;
 
@@ -148,8 +157,9 @@ function resolveAssetUrl(path: string): string {
 export class RoomMusicController {
   private initialized = false;
   private masterGain: GainNode | null = null;
+  private masterOutputEntry: AudioNode | null = null;
+  private readonly masterEffects = new RoomMusicMasterEffects();
   private volume = 1;
-  private playbackDuck = 1;
   private transportStartTime = 0;
   private activeLanes = new Map<RoomMusicLaneId, ActiveLoopPlayback>();
   private activePattern: ActiveLoopPlayback | null = null;
@@ -272,6 +282,8 @@ export class RoomMusicController {
       if (options?.resetTransport) {
         this.transportStartTime = 0;
       }
+      this.setUnderwaterMuffle(false);
+      this.setIntensityBoost(false);
       return;
     }
 
@@ -302,6 +314,8 @@ export class RoomMusicController {
     if (options?.resetTransport) {
       this.transportStartTime = 0;
     }
+    this.setUnderwaterMuffle(false);
+    this.setIntensityBoost(false);
   }
 
   /**
@@ -399,12 +413,40 @@ export class RoomMusicController {
 
   /** Temporarily scale room music. 0 mutes it while a room video is playing. */
   setPlaybackDuck(multiplier: number): void {
-    const nextDuck = clampUnit(Number.isFinite(multiplier) ? multiplier : 1);
-    if (this.playbackDuck === nextDuck) {
+    this.setDuckChannel('video', multiplier, 0.02);
+  }
+
+  /** Named ducking channel so video, progression stings, and fanfares never clobber each other (F437). */
+  setDuckChannel(channel: MusicDuckChannel, multiplier: number, rampSec?: number): void {
+    const result = this.masterEffects.setDuckChannel(channel, multiplier, rampSec);
+    if (result.changed) {
+      this.applyMasterGain(result.timeConstant);
+    }
+  }
+
+  setUnderwaterMuffle(active: boolean): void {
+    this.masterEffects.setUnderwaterMuffle(active, this.audioContext);
+  }
+
+  setIntensityBoost(active: boolean): void {
+    if (!this.masterEffects.setIntensityBoost(active, this.audioContext)) {
       return;
     }
-    this.playbackDuck = nextDuck;
-    this.applyMasterGain();
+    const audioContext = this.audioContext;
+    if (!audioContext) {
+      return;
+    }
+    if (this.activePattern && this.currentArrangement && this.currentArrangement.kind !== 'stemArrangement') {
+      this.applyStemMix(this.activePattern, this.currentArrangement.mix);
+    }
+    const drumStem = this.activeLanes.get('drums');
+    if (drumStem) {
+      drumStem.gain.gain.setTargetAtTime(
+        drumStem.baseGain * (active ? INTENSITY_DRUMS_BOOST : 1),
+        audioContext.currentTime,
+        0.1,
+      );
+    }
   }
 
   previewPatternCell(
@@ -525,7 +567,7 @@ export class RoomMusicController {
 
   private async previewDrumPatternCell(
     audioContext: AudioContext,
-    masterGain: GainNode,
+    masterGain: AudioNode,
     pattern: RoomPatternMusic,
     rowId: RoomPatternDrumRowId,
     defaultGain: number,
@@ -600,6 +642,28 @@ export class RoomMusicController {
       outputLatencySec: typeof outputLatency === 'number' && Number.isFinite(outputLatency)
         ? Math.max(0, Math.min(MAX_PLAYHEAD_OUTPUT_LATENCY_SEC, outputLatency))
         : 0,
+    };
+  }
+
+  getBeatClockInfo(): RoomMusicBeatClockInfo {
+    const arrangement = this.currentArrangement;
+    if (!arrangement) {
+      return { bpm: null, beatsPerBar: null, keyTonic: null, keyMode: null };
+    }
+    if (arrangement.kind === 'stemArrangement') {
+      const pack = getRoomMusicPack(arrangement.packId);
+      return {
+        bpm: pack?.bpm ?? null,
+        beatsPerBar: pack?.beatsPerBar ?? null,
+        keyTonic: null,
+        keyMode: null,
+      };
+    }
+    return {
+      bpm: arrangement.bpm,
+      beatsPerBar: arrangement.beatsPerBar,
+      keyTonic: arrangement.keyTonic,
+      keyMode: arrangement.keyMode,
     };
   }
 
@@ -721,14 +785,18 @@ export class RoomMusicController {
       const buffer = laneBuffers.get(laneId);
       if (!buffer) continue;
       const lane = getRoomMusicLane(pack, laneId);
+      const laneGain = (lane?.defaultGain ?? 0.6) * (laneId === 'drums' && this.masterEffects.isIntensityBoosted() ? INTENSITY_DRUMS_BOOST : 1);
       const playback = this.startLoopPlayback(nextPatternKey, buffer, {
         loopDurationSec: pack.loopDurationSec,
         startAt,
         offsetSec: loopOffset,
         fadeInDuration: hasPriorPlayback ? fadeDuration : 0.08,
         startSilent: hasPriorPlayback,
-        baseGain: lane?.defaultGain ?? 0.6,
+        baseGain: laneGain,
       });
+      if (laneId === 'drums' && this.masterEffects.isIntensityBoosted()) {
+        playback.baseGain = lane?.defaultGain ?? 0.6;
+      }
       this.activeLanes.set(laneId, playback);
     }
 
@@ -962,32 +1030,35 @@ export class RoomMusicController {
   }
 
   /** Music volume is the shared engine's music bus. */
-  private ensureMasterGain(audioContext: AudioContext | null): GainNode | null {
+  private ensureMasterGain(audioContext: AudioContext | null): AudioNode | null {
     if (!audioContext) {
       return null;
     }
-
-    if (this.masterGain) {
-      return this.masterGain;
+    if (this.masterOutputEntry) {
+      return this.masterOutputEntry;
     }
-
-    this.masterGain = this.engine.getMusicBus();
-    this.masterGain?.gain.setValueAtTime(this.getMasterGainValue(), audioContext.currentTime);
-    return this.masterGain;
+    const bus = this.engine.getMusicBus();
+    this.masterGain = bus;
+    if (!bus) {
+      return null;
+    }
+    bus.gain.setValueAtTime(this.getMasterGainValue(), audioContext.currentTime);
+    this.masterOutputEntry = this.masterEffects.attachToMasterBus(audioContext, bus);
+    return this.masterOutputEntry;
   }
 
-  private applyMasterGain(): void {
+  private applyMasterGain(timeConstant = 0.02): void {
     if (this.masterGain && this.audioContext) {
       this.masterGain.gain.setTargetAtTime(
         this.getMasterGainValue(),
         this.audioContext.currentTime,
-        0.02,
+        Math.max(0.01, timeConstant),
       );
     }
   }
 
   private getMasterGainValue(): number {
-    return 0.82 * GLOBAL_MUSIC_VOLUME_MULTIPLIER * this.volume * this.playbackDuck;
+    return 0.82 * GLOBAL_MUSIC_VOLUME_MULTIPLIER * this.volume * this.masterEffects.getEffectiveDuck();
   }
 
   private async loadBuffer(packId: string, clipId: string): Promise<AudioBuffer> {
@@ -1373,7 +1444,8 @@ export class RoomMusicController {
       }
       // Without a panner the lane plays centered at the equal-power center level.
       const scale = panner ? 1 : Math.SQRT1_2;
-      gain.gain.value = getRoomPatternLaneGain(instrumentId, stems.mix[instrumentId].volume) * scale;
+      const boost = instrumentId === 'drums' && this.masterEffects.isIntensityBoosted() ? INTENSITY_DRUMS_BOOST : 1;
+      gain.gain.value = getRoomPatternLaneGain(instrumentId, stems.mix[instrumentId].volume) * scale * boost;
       if (panner) {
         panner.pan.value = Math.max(-1, Math.min(1, stems.mix[instrumentId].pan));
       }
@@ -1390,8 +1462,9 @@ export class RoomMusicController {
 
     const now = audioContext.currentTime;
     for (const [instrumentId, lane] of playback.stemMix.lanes) {
+      const boost = instrumentId === 'drums' && this.masterEffects.isIntensityBoosted() ? INTENSITY_DRUMS_BOOST : 1;
       lane.gain.gain.setTargetAtTime(
-        getRoomPatternLaneGain(instrumentId, mix[instrumentId].volume) * lane.scale,
+        getRoomPatternLaneGain(instrumentId, mix[instrumentId].volume) * lane.scale * boost,
         now,
         STEM_MIX_TIME_CONSTANT_SEC,
       );

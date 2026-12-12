@@ -421,6 +421,16 @@
     color: var(--wamp-black);
   }
 
+  #explore-modal .leaderboard-discover-sorts .bar-btn.active[data-explore-sort='popular'] {
+    background: var(--wamp-pink);
+    color: var(--wamp-black);
+  }
+
+  #explore-modal .leaderboard-discover-sorts .bar-btn.active[data-explore-sort='protected'] {
+    background: var(--wamp-green);
+    color: var(--wamp-cream);
+  }
+
   #explore-modal .leaderboard-discover-sorts .bar-btn.active[data-explore-sort='builders'],
   #explore-modal .leaderboard-discover-sorts .bar-btn.active[data-explore-sort='guestRooms'],
   #explore-modal .leaderboard-discover-sorts .bar-btn.active[data-explore-builder-sort='rooms'] {

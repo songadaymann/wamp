@@ -1,5 +1,6 @@
 import { assetUrl } from '../../assets/assetUrl';
 import { playSfx } from '../../audio/sfx';
+import { globalRoomMusicController } from '../../music/controller';
 import { GUEST_RUN_PROGRESS_CHANGED_EVENT, type GuestRunSaveResult } from '../../guestRooms/runService';
 import { guestRunClaimCopy } from '../../progression/guestRunClaimCopy';
 import {
@@ -83,6 +84,7 @@ export class RewardStingController {
     this.clearTimers();
     this.queue.length = 0;
     this.activeReward = null;
+    globalRoomMusicController.setDuckChannel('sting', 1);
   }
 
   private showNext(): void {
@@ -109,7 +111,19 @@ export class RewardStingController {
     void this.elements.card.offsetWidth;
     this.elements.card.classList.add('reward-sting-card--enter');
     if (nextReward.sfxCue) {
-      playSfx(nextReward.sfxCue, { ignoreCooldown: true });
+      playSfx(nextReward.sfxCue, {
+        ignoreCooldown: true,
+        onStart: () => {
+          if (this.activeReward === nextReward) {
+            globalRoomMusicController.setDuckChannel('sting', 0.36);
+          }
+        },
+        onEnd: () => {
+          if (!this.activeReward && this.queue.length === 0) {
+            globalRoomMusicController.setDuckChannel('sting', 1);
+          }
+        },
+      });
     }
 
     this.displayTimer = this.windowObj.setTimeout(() => {
@@ -146,6 +160,7 @@ export class RewardStingController {
   }
 
   private hideLayer(): void {
+    globalRoomMusicController.setDuckChannel('sting', 1);
     if (!this.elements.layer) {
       return;
     }

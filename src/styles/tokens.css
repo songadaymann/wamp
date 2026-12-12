@@ -172,7 +172,7 @@
 
   body[data-text-size='large'] {
     --ui-text-small: 16px;
-    --ui-text-body: 16px;
-    --ui-text-title: 20px;
+    --ui-text-body: 18px;
+    --ui-text-title: 22px;
   }
 }

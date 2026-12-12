@@ -8,12 +8,12 @@ import tseslint from 'typescript-eslint';
 // fails `npm test` when a pin sits more than 25 lines above its file (F498).
 const MAX_LINES = 1500;
 const OVERSIZED_FILE_LINES = {
-  'src/scenes/OverworldPlayScene.ts': 5141,
+  'src/scenes/OverworldPlayScene.ts': 5046,
   'src/scenes/overworld/worldStreaming.ts': 5065,
   'src/scenes/CourseEditorScene.ts': 2897,
   'src/scenes/editor/editRuntime.ts': 3204,
   'src/scenes/overworld/liveObjects/swordsmanController.ts': 2566,
-  'src/scenes/overworld/liveObjects.ts': 2332,
+  'src/scenes/overworld/liveObjects.ts': 2304,
   'src/scenes/editor/uiBridge.ts': 2175,
   'src/scenes/EditorScene.ts': 1751,
   'src/scenes/overworld/worldTiles/controller.ts': 1955,

@@ -26,7 +26,20 @@ function fakeScene() {
     kind: 'graphics', setVisible: vi.fn(), setDepth: vi.fn(), destroy: vi.fn(), clear: vi.fn(), fillStyle: vi.fn(), fillEllipse: vi.fn(), fillRect: vi.fn(),
     lineStyle: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), strokePath: vi.fn(),
   };
-  const canvas = { getContext: () => ({ beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), fillStyle: '' }), refresh: vi.fn(), setFilter: vi.fn() };
+  const gradient = { addColorStop: vi.fn() };
+  const canvas = {
+    getContext: () => ({
+      beginPath: vi.fn(),
+      ellipse: vi.fn(),
+      fill: vi.fn(),
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      createRadialGradient: vi.fn(() => gradient),
+      fillStyle: '' as unknown,
+    }),
+    refresh: vi.fn(),
+    setFilter: vi.fn(),
+  };
   let textureMade = false;
   const scene = {
     time: { now: 1234 },

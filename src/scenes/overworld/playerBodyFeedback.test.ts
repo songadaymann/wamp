@@ -54,4 +54,26 @@ describe('player body feedback', () => {
     feedback.reset();
     expect(sample(feedback, 50, 900, true, 0, 'left').landed).toBe(false);
   });
+
+  it('supports imperative triggerPulse for bounce pads, crouch, wall-jump and butt-stomp without altering defaults', () => {
+    const feedback = new PlayerBodyFeedback();
+    sample(feedback, 0, 200, true, 0);
+    feedback.triggerPulse(10, -0.22, 100);
+    const impact = sample(feedback, 10, 200, true, 0);
+    expect(impact.scaleY).toBeCloseTo(0.78);
+    expect(impact.scaleX).toBeCloseTo(1.11);
+    expect(sample(feedback, 110, 200, true, 0).scaleY).toBe(1);
+
+    // Same-frame landing must not overwrite explicit butt-stomp squash (-0.22 -> 0.78, not 0.88).
+    sample(feedback, 200, 150, false, 100);
+    feedback.triggerPulse(250, -0.22, 110);
+    const stompLand = sample(feedback, 250, 200, true, 0);
+    expect(stompLand.landed).toBe(true);
+    expect(stompLand.scaleY).toBeCloseTo(0.78);
+
+    // Same-frame rise must not overwrite explicit spring-launch stretch (+0.16 -> 1.16, not 1.12).
+    feedback.triggerPulse(400, 0.16, 100);
+    const springRise = sample(feedback, 400, 195, false, -300);
+    expect(springRise.scaleY).toBeCloseTo(1.16);
+  });
 });
