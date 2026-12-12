@@ -87,7 +87,7 @@ export function createPlayerHealthController(
     | 'roomSummariesById' | 'currentRoomCoordinates' | 'getRoomSnapshotViewForCoordinates'
     | 'mode' | 'activeRoomRushRun' | 'isPvpArenaActive'
     | 'gameFeelController' | 'combatController' | 'movementController'
-    | 'playerFacing' | 'showTransientStatus'
+    | 'playerFacing' | 'showTransientStatus' | 'cameras' | 'playerPresentationController'
   >,
 ): OverworldPlayerHealthController {
   return new OverworldPlayerHealthController({
@@ -105,6 +105,8 @@ export function createPlayerHealthController(
     onHurt: () => {
       host.combatController.clearAttackAnimation();
       host.movementController.applyHurtKnockback(host.playerFacing as -1 | 1);
+      host.playerPresentationController?.triggerBodyPulse(-0.14, 100);
+      if (!prefersReducedMotion()) host.cameras.main.shake(80, 0.003);
       playSfx('player-hurt');
       host.showTransientStatus('You lost a heart.');
     },
@@ -217,12 +219,20 @@ export function createLostSongController(
   });
 }
 
-export function createCombatPresentationController(host: Pick<OverworldCompositionPorts, 'scene' | 'fxController'>): OverworldCombatPresentationController {
+export function createCombatPresentationController(
+  host: Pick<OverworldCompositionPorts, 'scene' | 'fxController' | 'lightingController'>,
+): OverworldCombatPresentationController {
   return new OverworldCombatPresentationController({
     scene: host.scene,
     getLocalTime: () => gameplayNow(host.scene),
-    playSwordSlashFx: (x, y, facing, downward) => host.fxController?.playSwordSlashFx(x, y, facing, downward),
-    playMuzzleFlashFx: (x, y, facing) => host.fxController?.playMuzzleFlashFx(x, y, facing),
+    playSwordSlashFx: (x, y, facing, downward) => {
+      host.fxController?.playSwordSlashFx(x, y, facing, downward);
+      host.lightingController?.triggerFlash(x + (downward ? 0 : facing * 12), y, { radius: 42, color: 0x9fffe5, alpha: 0.45, durationMs: 140 });
+    },
+    playMuzzleFlashFx: (x, y, facing) => {
+      host.fxController?.playMuzzleFlashFx(x, y, facing);
+      host.lightingController?.triggerFlash(x, y, { radius: 52, color: 0xffe599, alpha: 0.62, durationMs: 120 });
+    },
   });
 }
 
@@ -400,7 +410,7 @@ export function createPlayerPresentationController(
     | 'playerLandAnimationUntil' | 'runtimeContext' | 'scene'
     | 'specialTilesController' | 'lastMovementInput' | 'quicksandController'
     | 'movementController' | 'playerPresentationGroundedOverride' | 'combatController'
-    | 'fxController' | 'PLAYER_PICKUP_SENSOR_EXTRA_HEIGHT'
+    | 'fxController' | 'PLAYER_PICKUP_SENSOR_EXTRA_HEIGHT' | 'cameras'
   >,
 ): OverworldPlayerPresentationController {
   const playerPresentationState: OverworldPlayerPresentationControllerState = {
@@ -440,6 +450,11 @@ export function createPlayerPresentationController(
     getGroundedOverride: () => host.playerPresentationGroundedOverride,
     getCurrentAttackAnimation: (now) => host.combatController.getCurrentAttackAnimation(now),
     playLandingDustFx: (x, y, facing) => host.fxController?.playLandingDustFx(x, y, facing),
+    playWalkDustFx: (x, y, facing) => host.fxController?.playWalkDustFx(x, y, facing),
+    playRunDustFx: (x, y, facing, skid) => host.fxController?.playRunDustFx(x, y, facing, skid),
+    onButtStompImpact: () => {
+      if (!prefersReducedMotion()) host.cameras.main.shake(70, 0.0025);
+    },
   }, {
     playerPickupSensorExtraHeight: host.PLAYER_PICKUP_SENSOR_EXTRA_HEIGHT,
     playerVisualFeetOffset: DEFAULT_PLAYER_VISUAL_FEET_OFFSET,
@@ -581,7 +596,7 @@ export function createSessionResetController(
     | 'objectiveController' | 'showTransientStatus' | 'getRoomSnapshotForCoordinates'
     | 'refreshLeaderboardForSelection' | 'roomRushModeController' | 'coursePlaybackController'
     | 'resetRoomChallengeState' | 'liveObjectController' | 'resetTransientPlayState'
-    | 'redrawGoalMarkers'
+    | 'redrawGoalMarkers' | 'cameras'
   >,
 ): OverworldSessionResetController {
   return new OverworldSessionResetController({
@@ -619,6 +634,7 @@ export function createSessionResetController(
       if (host.player && host.playerBody) {
         host.fxController?.playPlayerDeathFx(host.player.x, host.playerBody.bottom - 10);
       }
+      if (!prefersReducedMotion()) host.cameras.main.shake(140, 0.0045);
     },
     isPlayerDeathPending: () => host.gameFeelController.isDeathPending(),
     runDeathBeat: respawn => host.gameFeelController.deathBeat(respawn),

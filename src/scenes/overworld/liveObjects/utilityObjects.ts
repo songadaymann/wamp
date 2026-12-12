@@ -65,7 +65,9 @@ export interface UtilityStepOptions {
   playerBody: Phaser.Physics.Arcade.Body | null;
   playerIntent: number;
   playerButtStomping?: boolean;
+  playerCrouching?: boolean;
   slopeSlide?: { active: boolean };
+  crouchSlideSpeed?: { current: number };
   states: WeakMap<LoadedRoomObject, BallSimState>;
   sampleEnvironment: (
     probe: Phaser.Physics.Arcade.Body,
@@ -83,8 +85,14 @@ export interface UtilityStepOptions {
   onPlayerHurt: () => void;
   onDefeat: (room: UtilityRoom, liveObject: LoadedRoomObject) => void;
   onBounce: (x: number, y: number, coordinates: { x: number; y: number }) => void;
+  onBallImpact?: (x: number, y: number, impactSpeed: number, coordinates: { x: number; y: number }) => void;
+  onBallRoll?: (x: number, y: number, speed: number, coordinates: { x: number; y: number }) => void;
+  onSlopeSlide?: (x: number, y: number, slideDir: number) => void;
 }
 
+const CROUCH_SLIDE_START_SPEED = 130;
+const CROUCH_SLIDE_MAX_SPEED = 260;
+const CROUCH_SLIDE_ACCEL = 280;
 const syncedTriangleState = new WeakMap<LoadedRoomObject, unknown>();
 
 function needsTriangleSpriteSync(liveObject: LoadedRoomObject): boolean {
@@ -102,7 +110,9 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   let playerOnSlope = false;
   let playerOnBall = false;
   let playerStompSliding = false;
+  let playerCrouchSliding = false;
   const forceSlopeSlide = options.playerButtStomping === true || options.slopeSlide?.active === true;
+  const crouchSlideRequested = options.playerCrouching === true && !forceSlopeSlide;
   const entries: Array<{ room: UtilityRoom; liveObject: LoadedRoomObject; state: BallSimState }> = [];
   const activeTriangles: Array<{
     geometry: TriangleSolid;
@@ -148,6 +158,7 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   // Fast path: rooms with neither rolling balls nor triangle ramps need zero 60 Hz solid/actor scanning.
   if (entries.length === 0 && activeTriangles.length === 0) {
     if (options.slopeSlide) options.slopeSlide.active = false;
+    if (options.crouchSlideSpeed) options.crouchSlideSpeed.current = 0;
     return false;
   }
 
@@ -171,6 +182,9 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
         options.onDestroy(entry.room, entry.liveObject);
         continue;
       }
+      const prevVx = entry.state.vx;
+      const prevVy = entry.state.vy;
+      const prevGrounded = entry.state.grounded;
       const gravity = getGravityVector(environment.gravityDirection);
       const inWater = environment.inWater;
       const sticky = environment.onSticky;
@@ -196,9 +210,32 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
       });
       if (result.bounced) {
         options.onBounce(entry.state.x, entry.state.y, entry.room.room.coordinates);
+      } else if (options.onBallImpact) {
+        const deltaSpeed = Math.hypot(entry.state.vx - prevVx, entry.state.vy - prevVy);
+        const landedHard = !prevGrounded && entry.state.grounded && prevVy >= 75;
+        if (deltaSpeed >= 80 || landedHard) {
+          options.onBallImpact(
+            entry.state.x,
+            entry.state.y + entry.state.radius * 0.5,
+            Math.max(deltaSpeed, landedHard ? prevVy : 0),
+            entry.room.room.coordinates,
+          );
+        }
       }
       if (entry.state.grounded) {
         options.supportCrumbling?.(ballProbe(entry.state), environment.gravityDirection);
+        if (
+          options.onBallRoll
+          && Math.abs(entry.state.vx) >= 65
+          && Math.floor(options.now / 70) !== Math.floor((options.now - options.delta) / 70)
+        ) {
+          options.onBallRoll(
+            entry.state.x,
+            entry.state.y + entry.state.radius,
+            entry.state.vx,
+            entry.room.room.coordinates,
+          );
+        }
       }
       for (const correction of result.actorCorrections) {
         const actor = actors[correction.index];
@@ -227,6 +264,12 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
   }
 
   const BROAD_PHASE_MARGIN_PX = 16;
+  const nextCrouchSpeed = crouchSlideRequested
+    ? Math.min(
+        CROUCH_SLIDE_MAX_SPEED,
+        Math.max(CROUCH_SLIDE_START_SPEED, (options.crouchSlideSpeed?.current ?? 0) + CROUCH_SLIDE_ACCEL * dt),
+      )
+    : undefined;
   for (const tri of activeTriangles) {
     const triMinY = tri.minY - BROAD_PHASE_MARGIN_PX;
     const triMaxY = tri.maxY + BROAD_PHASE_MARGIN_PX;
@@ -241,16 +284,32 @@ export function stepUtilityObjects(options: UtilityStepOptions): boolean {
       ) {
         continue;
       }
-      const supported = supportActor(actor, tri.geometry, dt, forceSlopeSlide && actor.liveObject === null);
-      if (!supported || actor.liveObject !== null) continue;
+      const isPlayer = actor.liveObject === null;
+      const playerCrouchOnRamp = isPlayer && crouchSlideRequested && isButtStompSlideTriangle(tri.geometry.legX, tri.geometry.legY);
+      const supported = supportActor(
+        actor,
+        tri.geometry,
+        dt,
+        (forceSlopeSlide || playerCrouchOnRamp) && isPlayer,
+        playerCrouchOnRamp ? nextCrouchSpeed : undefined,
+      );
+      if (!supported || !isPlayer) continue;
       playerOnSlope = true;
       if (forceSlopeSlide && isButtStompSlideTriangle(tri.geometry.legX, tri.geometry.legY)) {
         playerStompSliding = true;
+      } else if (playerCrouchOnRamp) {
+        playerCrouchSliding = true;
+        if (options.onSlopeSlide && Math.floor(options.now / 70) !== Math.floor((options.now - options.delta) / 70)) {
+          options.onSlopeSlide(body.center.x, body.bottom, triangleDownhillSignX(tri.geometry.legX, tri.geometry.legY));
+        }
       }
     }
   }
 
   if (options.slopeSlide) options.slopeSlide.active = playerStompSliding;
+  if (options.crouchSlideSpeed) {
+    options.crouchSlideSpeed.current = playerCrouchSliding ? (nextCrouchSpeed ?? CROUCH_SLIDE_START_SPEED) : 0;
+  }
   if (rolling.length > 0) {
     if (seatActorsOnBalls(actors, rolling.map((entry) => entry.state))) playerOnBall = true;
 
@@ -634,6 +693,7 @@ function supportActor(
   triangle: TriangleSolid,
   dt: number,
   forceSlide: boolean,
+  slideSpeedOverride?: number,
 ): boolean {
   const climbSteep = actor.rideMode === 'climb';
   const footXs = actorFootXs(actor);
@@ -647,6 +707,7 @@ function supportActor(
         traveledY: actor.body.position.y - actor.body.prev.y,
         deltaSeconds: dt,
         forceSlide,
+        slideSpeedOverride,
         verticalVelocity: actor.body.velocity.y,
       });
       if (!motion) continue;

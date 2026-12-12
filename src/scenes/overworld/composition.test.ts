@@ -36,6 +36,7 @@ const constructionOrder = [
   "roomAudioController",
   "lightingController",
   "weatherController",
+  "roomAtmosphereController",
   "respawnCheckpointController",
   "lostSongController",
   "liveObjectController",
@@ -99,7 +100,7 @@ describe('overworld composition lifecycle', () => {
     }
     expect(actual).toEqual(constructionOrder);
     expect(directConstructions).toBe(0);
-    expect(constructor.body!.statements.length).toBe(55);
+    expect(constructor.body!.statements.length).toBe(56);
   });
 
   it('creates the adapter without reading any uninitialized controller or player state', () => {

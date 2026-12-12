@@ -35,6 +35,9 @@ interface OverworldPlayerPresentationControllerHost {
   getGroundedOverride(): boolean | null;
   getCurrentAttackAnimation(now: number): DefaultPlayerAnimationState | null;
   playLandingDustFx(x: number, y: number, facing: -1 | 1): void;
+  playWalkDustFx?(x: number, y: number, facing: -1 | 1): void;
+  playRunDustFx?(x: number, y: number, facing: -1 | 1, skid?: boolean): void;
+  onButtStompImpact?(x: number, y: number): void;
 }
 
 interface OverworldPlayerPresentationControllerOptions {
@@ -47,10 +50,17 @@ interface OverworldPlayerPresentationControllerOptions {
   runVelocityThreshold: number;
 }
 
+const RUN_DUST_INTERVAL_MS = 185;
+
 export class OverworldPlayerPresentationController {
   private readonly bodyFeedback = new PlayerBodyFeedback();
   private baseScaleX = 1;
   private baseScaleY = 1;
+  private wasCrouching = false;
+  private wasButtStomping = false;
+  private wasWallJumping = false;
+  private lastRunDustAt = 0;
+  private lastRunDirection: -1 | 0 | 1 = 0;
 
   constructor(
     private readonly host: OverworldPlayerPresentationControllerHost,
@@ -85,6 +95,10 @@ export class OverworldPlayerPresentationController {
 
   describeBodyFeedback() {
     return this.bodyFeedback.describe();
+  }
+
+  triggerBodyPulse(amount: number, durationMs: number): void {
+    this.bodyFeedback.triggerPulse(this.host.getCurrentTime(), amount, durationMs);
   }
 
   handleRespawned(): void {
@@ -155,6 +169,18 @@ export class OverworldPlayerPresentationController {
       this.host.getGroundedOverride() ??
       bodyIsBlockedInGravityDirection(playerBody, gravityDirection);
     const gravity = getGravityVector(gravityDirection);
+    if (sampleBodyFeedback) {
+      if (movement.isCrouching && !this.wasCrouching && grounded) {
+        this.bodyFeedback.triggerPulse(now, -0.1, 70);
+      }
+      if (movement.wallJumpActive && !this.wasWallJumping) {
+        this.bodyFeedback.triggerPulse(now, 0.14, 90);
+      }
+      if (this.wasButtStomping && grounded && !this.host.state.wasGrounded) {
+        this.bodyFeedback.triggerPulse(now, -0.22, 110);
+        this.host.onButtStompImpact?.(playerBody.center.x, playerBody.bottom);
+      }
+    }
     // Arcade settles the reset body's offsets in preUpdate. Its immediate reset
     // geometry must not become the apex for a subsequent short spawn drop.
     const feedback = sampleBodyFeedback ? this.bodyFeedback.sample({
@@ -171,6 +197,35 @@ export class OverworldPlayerPresentationController {
       this.host.state.landAnimationUntil = now + this.options.landingAnimationMs;
       this.host.playLandingDustFx(player.x, playerBody.bottom, this.host.state.facing);
     }
+
+    if (sampleBodyFeedback && grounded && !movement.isCrouching && !movement.isClimbingLadder && gravityDirection === 'down') {
+      const moveDir: -1 | 0 | 1 = Math.abs(tangentVelocity) > 80
+        ? (tangentVelocity > 0 ? 1 : -1)
+        : 0;
+      if (moveDir !== 0) {
+        const reversed = this.lastRunDirection !== 0 && this.lastRunDirection !== moveDir;
+        if (reversed && now - this.lastRunDustAt >= 90) {
+          this.lastRunDustAt = now;
+          this.host.playRunDustFx?.(playerBody.center.x, playerBody.bottom, moveDir, true);
+        } else if (now - this.lastRunDustAt >= RUN_DUST_INTERVAL_MS) {
+          this.lastRunDustAt = now;
+          if (Math.abs(tangentVelocity) >= 135) {
+            this.host.playRunDustFx?.(playerBody.center.x, playerBody.bottom, moveDir, false);
+          } else {
+            this.host.playWalkDustFx?.(playerBody.center.x, playerBody.bottom, moveDir);
+          }
+        }
+        this.lastRunDirection = moveDir;
+      } else {
+        this.lastRunDirection = 0;
+      }
+    } else if (!grounded) {
+      this.lastRunDirection = 0;
+    }
+
+    this.wasCrouching = movement.isCrouching;
+    this.wasButtStomping = movement.isButtStomping;
+    this.wasWallJumping = movement.wallJumpActive;
 
     const nextAnimation = this.getNextAnimationState({
       now,
@@ -194,6 +249,11 @@ export class OverworldPlayerPresentationController {
 
   private resetBodyFeedback(): void {
     this.bodyFeedback.reset();
+    this.wasCrouching = false;
+    this.wasButtStomping = false;
+    this.wasWallJumping = false;
+    this.lastRunDustAt = 0;
+    this.lastRunDirection = 0;
     this.host.runtime.playerSprite?.setScale(this.baseScaleX, this.baseScaleY);
   }
 

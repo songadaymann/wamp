@@ -36,6 +36,10 @@ interface LiveUtilityOptions<TEdgeWall> {
   };
   handlePlayerDeath: (reason: string) => void;
   playBounceFx: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  isPlayerCrouching?: () => boolean;
+  playBallImpactFx?: (x: number, y: number, impactSpeed: number, roomCoordinates: RoomCoordinates) => void;
+  playBallRollDustFx?: (x: number, y: number, speed: number, roomCoordinates: RoomCoordinates) => void;
+  playSlopeSlideDustFx?: (x: number, y: number, slideDir: number) => void;
 }
 
 interface LiveUtilityHooks<TEdgeWall> {
@@ -100,6 +104,7 @@ export class LiveUtilitySession<TEdgeWall> {
   private readonly ballStates = new WeakMap<LoadedRoomObject, BallSimState>();
   private playerOnTriangle = false;
   private readonly playerSlopeSlide = { active: false };
+  private readonly crouchSlideSpeed = { current: 0 };
 
   constructor(
     private readonly options: LiveUtilityOptions<TEdgeWall>,
@@ -111,6 +116,7 @@ export class LiveUtilitySession<TEdgeWall> {
   }
 
   resetRollingBalls(): void {
+    this.crouchSlideSpeed.current = 0;
     for (const room of this.options.getLoadedFullRooms()) {
       const liveKeys = new Set(room.liveObjects.map((liveObject) => liveObject.key));
       let created = false;
@@ -146,7 +152,9 @@ export class LiveUtilitySession<TEdgeWall> {
       playerBody: this.options.getPlayerBody(),
       playerIntent,
       playerButtStomping,
+      playerCrouching: this.options.isPlayerCrouching?.() === true,
       slopeSlide: this.playerSlopeSlide,
+      crouchSlideSpeed: this.crouchSlideSpeed,
       states: this.ballStates,
       sampleEnvironment: (probe, gravityDirection) => ({
         environment: this.options.getSpecialTileEnvironmentForBody(probe, gravityDirection),
@@ -165,6 +173,13 @@ export class LiveUtilitySession<TEdgeWall> {
         this.hooks.defeat(room as LoadedFullRoom<LoadedRoomObject, TEdgeWall>, liveObject);
       },
       onBounce: (x, y, coordinates) => this.options.playBounceFx(x, y, coordinates),
+      onBallImpact: this.options.playBallImpactFx
+        ? (x, y, speed, coordinates) => this.options.playBallImpactFx?.(x, y, speed, coordinates)
+        : undefined,
+      onBallRoll: this.options.playBallRollDustFx
+        ? (x, y, speed, coordinates) => this.options.playBallRollDustFx?.(x, y, speed, coordinates)
+        : undefined,
+      onSlopeSlide: this.options.playSlopeSlideDustFx,
     });
   }
 }

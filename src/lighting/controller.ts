@@ -13,11 +13,31 @@ import {
 } from './presets';
 import { RETRO_COLORS } from '../visuals/starfield';
 import { addStaticCanvasTexture } from '../visuals/staticCanvasTexture';
+import { getDevicePerformanceMode } from '../performance/devicePerformanceMode';
 import { prefersReducedMotion } from '../ui/reducedMotion';
+import { resolveBiomeDarkTint } from './biomeTint';
 
 const ROOM_LIGHT_TEXTURE_SIZE = 256;
 const ROOM_LIGHT_AURA_TEXTURE_KEY = `__room_light_aura_${ROOM_LIGHT_TEXTURE_SIZE}`;
 const ROOM_LIGHT_GLOW_TEXTURE_KEY = `__room_light_glow_${ROOM_LIGHT_TEXTURE_SIZE}`;
+const MAX_TRANSIENT_LIGHT_FLASHES = 8;
+
+export interface TransientLightFlashOptions {
+  radius: number;
+  color: number;
+  alpha?: number;
+  durationMs?: number;
+}
+
+interface ActiveTransientLightFlash {
+  x: number;
+  y: number;
+  radius: number;
+  color: number;
+  alpha: number;
+  startedAt: number;
+  durationMs: number;
+}
 
 export interface RoomLightingBounds {
   x: number;
@@ -39,6 +59,8 @@ export interface RoomLightingFrameInput {
   emitters: RoomLightingEmitter[];
   ambientBounds?: RoomLightingBounds[];
   debugCounts?: Partial<RoomLightingFrameDebugCounts>;
+  backgroundId?: string | null;
+  beatPulse?: number;
 }
 
 export interface RoomLightingDebugState {
@@ -75,6 +97,7 @@ export class RoomLightingController {
   // Whether the glow texture holds anything; an empty one needs no clear and no draw (F011).
   private glowOverlayHasGlows = false;
   private ambientOverlays: Phaser.GameObjects.Rectangle[] = [];
+  private transientFlashes: ActiveTransientLightFlash[] = [];
   private debugState: RoomLightingDebugState = {
     mode: 'off',
     darkness: DEFAULT_ROOM_LIGHTING_DARKNESS,
@@ -92,7 +115,31 @@ export class RoomLightingController {
 
   constructor(private readonly options: RoomLightingControllerOptions) {}
 
+  triggerFlash(x: number, y: number, opts: TransientLightFlashOptions): void {
+    if (prefersReducedMotion() || getDevicePerformanceMode() === 'battery-saver') {
+      return;
+    }
+    if (!this.overlay) {
+      return;
+    }
+    const now = this.options.scene.time?.now ?? 0;
+    const durationMs = Math.max(40, opts.durationMs ?? 180);
+    if (this.transientFlashes.length >= MAX_TRANSIENT_LIGHT_FLASHES) {
+      this.transientFlashes.shift();
+    }
+    this.transientFlashes.push({
+      x,
+      y,
+      radius: Math.max(8, opts.radius),
+      color: opts.color,
+      alpha: Math.min(1, Math.max(0.05, opts.alpha ?? 0.55)),
+      startedAt: now,
+      durationMs,
+    });
+  }
+
   reset(): boolean {
+    this.transientFlashes = [];
     const structureChanged = this.destroyOverlays();
     this.debugState = {
       mode: 'off',
@@ -124,6 +171,7 @@ export class RoomLightingController {
     let structureChanged = false;
 
     if (!activeRoomId || !input.bounds) {
+      this.transientFlashes = [];
       structureChanged = this.destroyOverlays();
       this.debugState = {
         mode: lighting.mode,
@@ -143,6 +191,7 @@ export class RoomLightingController {
     }
 
     if (!roomLightingUsesDynamicOverlay(lighting)) {
+      this.transientFlashes = [];
       structureChanged = this.destroyOverlays();
       this.debugState = {
         mode: lighting.mode,
@@ -162,6 +211,7 @@ export class RoomLightingController {
     }
 
     if (!this.supportsDynamicLighting()) {
+      this.transientFlashes = [];
       structureChanged = this.destroyOverlays();
       this.debugState = {
         mode: lighting.mode,
@@ -201,9 +251,15 @@ export class RoomLightingController {
 
     const defaultRevealRadiusPx = resolvePlayerAuraDarkAuraDiameter(lighting.radius) * 0.5;
     const ambientAlpha = resolvePlayerAuraDarkAmbientAlpha(lighting.darkness);
+    const darkTint = resolveBiomeDarkTint(input.backgroundId);
+    const nowMs = this.options.scene.time.now;
+    const beatPulse = !prefersReducedMotion() && typeof input.beatPulse === 'number' && input.beatPulse > 0
+      ? Math.min(1, input.beatPulse)
+      : 0;
+
     this.overlay.clear();
     this.overlay.fill(
-      RETRO_COLORS.backgroundNumber,
+      darkTint,
       ambientAlpha,
       0,
       0,
@@ -225,7 +281,7 @@ export class RoomLightingController {
       const resolved = resolveEmitterState(
         emitter,
         defaultRevealRadiusPx,
-        this.options.scene.time.now * 0.001,
+        nowMs * 0.001,
       );
       const revealDiameter = Math.max(2, Math.round(resolved.revealRadiusPx * 2));
       const localRevealX = emitter.x - input.bounds.x - revealDiameter * 0.5;
@@ -237,13 +293,48 @@ export class RoomLightingController {
         && resolved.glowRadiusPx > 0
         && resolved.glowAlpha > 0.001
       ) {
-        const glowDiameter = Math.max(2, Math.round(resolved.glowRadiusPx * 2));
+        const pulseRadiusScale = 1 + beatPulse * 0.14;
+        const pulseAlphaScale = 1 + beatPulse * 0.16;
+        const glowDiameter = Math.max(2, Math.round(resolved.glowRadiusPx * 2 * pulseRadiusScale));
         const localGlowX = emitter.x - input.bounds.x - glowDiameter * 0.5;
         const localGlowY = emitter.y - input.bounds.y - glowDiameter * 0.5;
-        glows.push({ diameter: glowDiameter, x: localGlowX, y: localGlowY, alpha: resolved.glowAlpha, tint: emitter.glowColor });
+        glows.push({
+          diameter: glowDiameter,
+          x: localGlowX,
+          y: localGlowY,
+          alpha: Math.min(1, resolved.glowAlpha * pulseAlphaScale),
+          tint: emitter.glowColor,
+        });
         glowEmitterCount += 1;
       }
     }
+
+    if (this.transientFlashes.length > 0) {
+      const remaining: ActiveTransientLightFlash[] = [];
+      for (const flash of this.transientFlashes) {
+        const elapsed = nowMs - flash.startedAt;
+        if (elapsed >= flash.durationMs) continue;
+        const progress = Math.max(0, elapsed / flash.durationMs);
+        const fade = (1 - progress) * (1 - progress);
+        const revealDiameter = Math.max(4, Math.round(flash.radius * 2 * (0.75 + 0.35 * progress)));
+        reveals.push({
+          diameter: revealDiameter,
+          x: flash.x - input.bounds.x - revealDiameter * 0.5,
+          y: flash.y - input.bounds.y - revealDiameter * 0.5,
+        });
+        const glowDiameter = Math.max(4, Math.round(flash.radius * 2.2 * (0.8 + 0.25 * progress)));
+        glows.push({
+          diameter: glowDiameter,
+          x: flash.x - input.bounds.x - glowDiameter * 0.5,
+          y: flash.y - input.bounds.y - glowDiameter * 0.5,
+          alpha: Math.min(1, flash.alpha * fade),
+          tint: flash.color,
+        });
+        remaining.push(flash);
+      }
+      this.transientFlashes = remaining;
+    }
+
     if (reveals.length > 0) {
       const auraStamp = this.ensureLightStamp('aura');
       if (auraStamp) {
@@ -272,7 +363,7 @@ export class RoomLightingController {
     }
     this.glowOverlayHasGlows = glows.length > 0;
 
-    structureChanged = this.syncAmbientOverlays(ambientBounds, ambientAlpha) || structureChanged;
+    structureChanged = this.syncAmbientOverlays(ambientBounds, ambientAlpha, darkTint) || structureChanged;
 
     this.debugState = {
       mode: lighting.mode,
@@ -378,7 +469,11 @@ export class RoomLightingController {
     return structureChanged;
   }
 
-  private syncAmbientOverlays(boundsList: RoomLightingBounds[], ambientAlpha: number): boolean {
+  private syncAmbientOverlays(
+    boundsList: RoomLightingBounds[],
+    ambientAlpha: number,
+    darkTint: number = RETRO_COLORS.backgroundNumber,
+  ): boolean {
     let structureChanged = false;
 
     while (this.ambientOverlays.length > boundsList.length) {
@@ -394,7 +489,7 @@ export class RoomLightingController {
         bounds.y,
         bounds.width,
         bounds.height,
-        RETRO_COLORS.backgroundNumber,
+        darkTint,
         ambientAlpha,
       );
       overlay.setOrigin(0, 0);
@@ -416,7 +511,7 @@ export class RoomLightingController {
       ) {
         overlay.setSize(bounds.width, bounds.height);
       }
-      overlay.setFillStyle(RETRO_COLORS.backgroundNumber, ambientAlpha);
+      overlay.setFillStyle(darkTint, ambientAlpha);
       overlay.setVisible(true);
     }
 

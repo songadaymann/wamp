@@ -119,18 +119,16 @@
     align-items: center;
     justify-content: center;
     padding: 24px;
-    background: radial-gradient(circle at top, rgba(52, 116, 51, 0.18), transparent 36%),
-    rgba(5, 5, 5, 0.94);
-    backdrop-filter: blur(12px);
+    background: rgba(var(--wamp-ink-rgb), 0.88);
   }
 
   .app-feedback-card {
     width: min(480px, calc(100vw - 48px));
     padding: 24px;
-    border: 1px solid var(--border-strong);
-    border-radius: 18px;
-    background: linear-gradient(180deg, rgba(20, 20, 20, 0.98), rgba(11, 11, 11, 0.96));
-    box-shadow: 0 28px 80px rgba(var(--wamp-black-rgb), 0.42);
+    border: 2px solid var(--wamp-sky);
+    border-radius: 0;
+    background: var(--wamp-ink);
+    box-shadow: var(--shadow-6);
   }
 
   .app-boot-splash-card {

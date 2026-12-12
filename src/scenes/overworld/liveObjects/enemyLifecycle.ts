@@ -20,7 +20,7 @@ import type {
 } from './model';
 import type { LoadedFullRoom } from '../worldStreaming';
 import { isAnimationSafelyPlayable } from './animationReadiness';
-import { damageBoss } from '../../../enemies/boss';
+import { bossPhase, damageBoss } from '../../../enemies/boss';
 import { getPoliceAnimationKey, isPoliceEnemyObjectId } from '../../../enemies/policeEnemy';
 import { SWORDSMAN_AI_ANIMATION_KEYS } from '../../../enemies/swordsmanAi';
 import { applyBossHitRecoil, syncBossPresentation } from './bossPresentation';
@@ -46,6 +46,10 @@ interface EnemyLifecycleOptions<TEdgeWall> {
   playEnemyStompImpact?: () => void;
   addScore: (delta: number) => void;
   playEnemyKillFx: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  playBossHitFx?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  playBossPhase2Fx?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  playBossDefeatFx?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  onRollingBallCrush?: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
   playBounceFx: (
     x: number,
     y: number,
@@ -231,7 +235,11 @@ export class LiveObjectEnemyLifecycleController<TEdgeWall = unknown> {
     if (liveObject.config.category !== 'enemy' && liveObject.config.category !== 'npc') {
       return null;
     }
-    return this.defeatEnemy(loadedRoom, liveObject);
+    const result = this.defeatEnemy(loadedRoom, liveObject);
+    if (result) {
+      this.options.onRollingBallCrush?.(result.x, result.y, loadedRoom.room.coordinates);
+    }
+    return result;
   }
 
   private playStompImpact(): void {
@@ -267,12 +275,21 @@ export class LiveObjectEnemyLifecycleController<TEdgeWall = unknown> {
     const x = liveObject.sprite.x;
     const y = liveObject.sprite.y;
     const enemyName = isNpc ? liveObject.npcName ?? liveObject.config.name : liveObject.config.name;
+    const isBoss = Boolean(liveObject.runtime.boss);
     if (liveObject.runtime.boss) {
-      const damage = damageBoss(liveObject.runtime.boss, gameplayNow(this.options.scene));
+      const now = gameplayNow(this.options.scene);
+      const prevPhase = bossPhase(liveObject.runtime.boss);
+      const damage = damageBoss(liveObject.runtime.boss, now);
       if (damage === 'protected') return null;
       if (damage === 'hurt') {
-        applyBossHitRecoil(liveObject, this.options.getPlayerBody(), gameplayNow(this.options.scene));
-        syncBossPresentation(liveObject, gameplayNow(this.options.scene));
+        const nextPhase = bossPhase(liveObject.runtime.boss);
+        applyBossHitRecoil(liveObject, this.options.getPlayerBody(), now);
+        syncBossPresentation(liveObject, now);
+        if (prevPhase === 1 && nextPhase === 2) {
+          this.options.playBossPhase2Fx?.(x, y, loadedRoom.room.coordinates);
+        } else {
+          this.options.playBossHitFx?.(x, y, loadedRoom.room.coordinates);
+        }
         return { roomId: loadedRoom.room.id, enemyName, x, y };
       }
     }
@@ -291,7 +308,11 @@ export class LiveObjectEnemyLifecycleController<TEdgeWall = unknown> {
     if (!isNpc) {
       this.options.addScore(10);
     }
-    this.options.playEnemyKillFx(x, y, loadedRoom.room.coordinates);
+    if (isBoss && this.options.playBossDefeatFx) {
+      this.options.playBossDefeatFx(x, y, loadedRoom.room.coordinates);
+    } else {
+      this.options.playEnemyKillFx(x, y, loadedRoom.room.coordinates);
+    }
     this.options.onLiveObjectRemoved({
       roomId: loadedRoom.room.id,
       roomCoordinates: loadedRoom.room.coordinates,

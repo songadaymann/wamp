@@ -44,8 +44,6 @@ import {
 } from '../goals/roomGoals';
 import { GUEST_RUN_PROGRESS_CHANGED_EVENT, type GuestRunSaveResult } from '../guestRooms/runService';
 import { RoomLightingController } from '../lighting/controller';
-import { roomLightingUsesDynamicOverlay, type RoomLightingEmitter } from '../lighting/model';
-import { resolvePlayerAuraDarkAuraDiameter } from '../lighting/presets';
 import type { MultiplayerInstanceClient } from '../multiplayer/instanceClient';
 import type { MultiplayerModeDefinition, MultiplayerModeId } from '../multiplayer/model';
 import {
@@ -122,7 +120,6 @@ import {
 } from '../ui/setup/sceneBridge';
 import { RETRO_COLORS } from '../visuals/starfield';
 import { RoomWeatherController } from '../weather/controller';
-import { getCachedRoomWeatherSurfaceSegments } from '../weather/surfaces';
 import { canBuildInActiveWorld, getActiveWorldId } from '../worlds/clientContext';
 import { createOverworldAssist } from './overworld/assistSetup';
 import { OverworldBackdropController } from './overworld/backdropController';
@@ -190,6 +187,7 @@ import {
   createLightingController,
   createLiveObjectController,
   createPortalObjectController,
+  createRoomAtmosphereController,
   createRoomAudioController,
   createRoomMusicPlaybackController,
   createRoomTransitionController,
@@ -239,7 +237,7 @@ import {
 } from './overworld/hudViewModel';
 import { OverworldInspectInputController } from './overworld/inspectInput';
 import { createOverworldKeyboardInput, type OverworldKeyboardInput } from './overworld/keyboardInput';
-import { buildAmbientRoomLightingBounds } from './overworld/lighting';
+import { OverworldRoomAtmosphereController } from './overworld/roomAtmosphere';
 import {
   isDynamicArcadeBody,
   OverworldLiveObjectController,
@@ -590,6 +588,7 @@ export class OverworldPlayScene extends Phaser.Scene implements OverworldSceneBr
   private readonly roomMusicSyncInput: OverworldRoomMusicPlaybackSyncInput = { mode: 'browse', currentRoomCoordinates: { x: 0, y: 0 }, activeCourseRun: null };
   private readonly lightingController: RoomLightingController;
   private readonly weatherController: RoomWeatherController;
+  private readonly roomAtmosphereController: OverworldRoomAtmosphereController<LoadedRoomObject, RoomEdgeWall>;
   private readonly flowController: OverworldSceneFlowController;
   private readonly inspectInputController: OverworldInspectInputController;
   private readonly gridOverlayController: OverworldGridOverlayController;
@@ -681,6 +680,7 @@ export class OverworldPlayScene extends Phaser.Scene implements OverworldSceneBr
     this.roomAudioController = createRoomAudioController(host);
     this.lightingController = createLightingController(host);
     this.weatherController = createWeatherController(host);
+    this.roomAtmosphereController = createRoomAtmosphereController(host);
     this.respawnCheckpointController = createRespawnCheckpointController(host);
     this.lostSongController = createLostSongController(host);
     this.liveObjectController = createLiveObjectController(host);
@@ -1176,6 +1176,9 @@ export class OverworldPlayScene extends Phaser.Scene implements OverworldSceneBr
       get roomMusicPlaybackController() { return owner.roomMusicPlaybackController; },
       syncLocalPresence,
       syncPvpInstanceState,
+      get lightingController() { return owner.lightingController; },
+      get weatherController() { return owner.weatherController; },
+      get roomAtmosphereController() { return owner.roomAtmosphereController; },
       updateRoomLighting,
       updateRoomWeather,
       recordRankedRunTraceFrame,
@@ -1470,113 +1473,11 @@ export class OverworldPlayScene extends Phaser.Scene implements OverworldSceneBr
 
 
   private updateRoomLighting(): void {
-    const currentRoom = this.mode === 'play' && this.player && this.playerBody
-      ? this.getRoomSnapshotViewForCoordinates(this.currentRoomCoordinates)
-      : null;
-    // Most rooms have no dynamic lighting: skip building emitters and ambient bounds every frame (F012).
-    if (!currentRoom || !this.playerBody || !roomLightingUsesDynamicOverlay(currentRoom.lighting)) {
-      this.lightingController.sync({
-        roomId: currentRoom?.id ?? null,
-        bounds: null,
-        lighting: currentRoom?.lighting ?? null,
-        emitters: [],
-        ambientBounds: [],
-      });
-      return;
-    }
-
-    const roomOrigin = this.getRoomOrigin(currentRoom.coordinates);
-    const currentLoadedRoom = this.loadedFullRoomsById.get(currentRoom.id) ?? null;
-    const playerRevealRadiusPx = resolvePlayerAuraDarkAuraDiameter(currentRoom.lighting.radius) * 0.5;
-    const ghostEmitters: RoomLightingEmitter[] = Array.from(
-      this.presenceController.getRenderedGhostsByConnectionId().values(),
-    )
-      .filter((ghost) => ghost.presence.roomId === currentRoom.id && ghost.sprite.visible)
-      .map((ghost) => ({
-        sourceType: 'ghost',
-        x: ghost.sprite.x,
-        y: ghost.sprite.y - this.PLAYER_HEIGHT * 0.65,
-        revealRadiusPx: playerRevealRadiusPx,
-      }));
-    const pvpOpponentCenter = this.pvpInstanceRenderer.getOpponentCenter();
-    const pvpOpponentEmitters: RoomLightingEmitter[] = pvpOpponentCenter
-      ? [{
-          sourceType: 'ghost',
-          x: pvpOpponentCenter.x,
-          y: pvpOpponentCenter.y,
-          revealRadiusPx: playerRevealRadiusPx,
-        }]
-      : [];
-    const emitters: RoomLightingEmitter[] = [
-      {
-        sourceType: 'player',
-        x: this.playerBody.center.x,
-        y: this.playerBody.bottom - this.PLAYER_HEIGHT * 0.65,
-        revealRadiusPx: playerRevealRadiusPx,
-      },
-      ...ghostEmitters,
-      ...pvpOpponentEmitters,
-      ...(currentLoadedRoom?.staticLighting.emitters ?? []),
-    ];
-    this.lightingController.sync({
-      roomId: currentRoom.id,
-      bounds: {
-        x: roomOrigin.x,
-        y: roomOrigin.y,
-        width: ROOM_PX_WIDTH,
-        height: ROOM_PX_HEIGHT,
-      },
-      lighting: currentRoom.lighting as RoomSnapshot['lighting'],
-      emitters,
-      ambientBounds: buildAmbientRoomLightingBounds({
-        roomCoordinates: currentRoom.coordinates,
-        roomWidth: ROOM_PX_WIDTH,
-        roomHeight: ROOM_PX_HEIGHT,
-        getCellStateAt: (coordinates) => this.getCellStateAt(coordinates),
-        getRoomOrigin: (coordinates) => this.getRoomOrigin(coordinates),
-      }),
-      debugCounts: {
-        playerGhostEmitterCount: 1 + ghostEmitters.length,
-        staticObjectEmitterCount: currentLoadedRoom?.staticLighting.objectCount ?? 0,
-        staticTileEmitterCount: currentLoadedRoom?.staticLighting.tileCount ?? 0,
-      },
-    });
+    this.roomAtmosphereController.updateRoomLighting();
   }
 
   private updateRoomWeather(): void {
-    if (this.mode !== 'play' || !this.player || !this.playerBody) {
-      this.weatherController.sync({
-        roomId: null,
-        bounds: null,
-        weather: null,
-      });
-      return;
-    }
-
-    const currentRoom = this.getRoomSnapshotViewForCoordinates(this.currentRoomCoordinates);
-    if (!currentRoom) {
-      this.weatherController.sync({
-        roomId: null,
-        bounds: null,
-        weather: null,
-      });
-      return;
-    }
-
-    const roomOrigin = this.getRoomOrigin(currentRoom.coordinates);
-    this.weatherController.sync({
-      roomId: currentRoom.id,
-      bounds: {
-        x: roomOrigin.x,
-        y: roomOrigin.y,
-        width: ROOM_PX_WIDTH,
-        height: ROOM_PX_HEIGHT,
-      },
-      weather: currentRoom.weather as RoomSnapshot['weather'],
-      surfaces: currentRoom.weather.mode === 'rain'
-        ? getCachedRoomWeatherSurfaceSegments(currentRoom, roomOrigin)
-        : [],
-    });
+    this.roomAtmosphereController.updateRoomWeather();
   }
 
   private resetRuntimeState(): void {
@@ -1590,6 +1491,7 @@ export class OverworldPlayScene extends Phaser.Scene implements OverworldSceneBr
     this.worldStreamingController.reset(DEFAULT_ROOM_COORDINATES);
     this.browseRealtimeStartupGate.reset();
     this.liveObjectController.resetSwitchStates();
+    this.roomAtmosphereController.reset();
     this.lightingController.reset();
     this.weatherController.reset();
     this.pvpInstanceRenderer.clear();

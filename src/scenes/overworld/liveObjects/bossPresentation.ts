@@ -1,6 +1,7 @@
 import { gameplayNow } from '../gameplayClock';
 import type Phaser from 'phaser';
 import { bossPhase } from '../../../enemies/boss';
+import { prefersReducedMotion } from '../../../ui/reducedMotion';
 import type { LoadedRoomObject } from './model';
 import type { ArcadeObjectBody } from './bodies';
 
@@ -34,16 +35,23 @@ export function syncBossPresentation(liveObject: LoadedRoomObject, now: number):
     Math.round(Math.min(body?.top ?? Infinity, spriteTop) - BOSS_HEALTH_BAR_HEIGHT - BOSS_HEALTH_BAR_GAP),
   );
   bar.setVisible(liveObject.sprite.visible && boss.health > 0);
+  const phase = bossPhase(boss);
   if (paintedHealth.get(liveObject) !== boss.health) {
     bar.clear();
     bar.fillStyle(0x101522, 1).fillRect(0, 0, 30, BOSS_HEALTH_BAR_HEIGHT);
     bar.fillStyle(0x405269, 1).fillRect(1, 1, 28, 4);
-    bar.fillStyle(bossPhase(boss) === 2 ? 0xffad42 : 0x78e0a1, 1)
+    bar.fillStyle(phase === 2 ? 0xffad42 : 0x78e0a1, 1)
       .fillRect(1, 1, Math.ceil(28 * boss.health / boss.maximum), 4);
     paintedHealth.set(liveObject, boss.health);
   }
-  if (now < boss.protectedUntil && Math.floor(now / 90) % 2 === 0) {
-    liveObject.sprite.setTint(0xffddaa);
+  if (now < boss.protectedUntil) {
+    if (Math.floor(now / 90) % 2 === 0) {
+      liveObject.sprite.setTint(0xffddaa);
+    } else {
+      liveObject.sprite.clearTint();
+    }
+  } else if (phase === 2 && !prefersReducedMotion() && Math.floor(now / 260) % 2 === 0) {
+    liveObject.sprite.setTint(0xffc999);
   } else {
     liveObject.sprite.clearTint();
   }

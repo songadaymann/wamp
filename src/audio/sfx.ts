@@ -18,6 +18,8 @@ export type SfxPlaybackOptions = {
   ignoreCooldown?: boolean;
   lowPassFrequencyHz?: number;
   lowPassQ?: number;
+  onStart?: () => void;
+  onEnd?: () => void;
 };
 
 export type SfxCue =
@@ -87,6 +89,10 @@ const MAX_SFX_VOICES = 48;
 const HOT_GAMEPLAY_CUES: readonly SfxCue[] = ['jump', 'land', 'collect', 'player-hurt'];
 /** The other short effects load in the background after that; the large progression stingers load when first played. */
 const BACKGROUND_WARM_DELAY_MS = 1_500;
+/** Large progression stings warm lazily well after short effects finish (F463). */
+const STING_WARM_DELAY_MS = 10_000;
+const MICRO_PITCH_VARIATION_CUES: ReadonlySet<SfxCue> = new Set<SfxCue>(['jump', 'land', 'sword-slash']);
+const MICRO_PITCH_VARIATION_SPAN = 0.04;
 /**
  * A cue that waits for its sound to load or for the audio context to start plays once ready,
  * unless it would land too late to match the action. Movement, hit and click feedback must
@@ -113,6 +119,7 @@ type SfxVoice = {
   source: AudioBufferSourceNode;
   gain: GainNode;
   filter: BiquadFilterNode | null;
+  onEnd?: () => void;
 };
 
 type PendingCue = {
@@ -446,6 +453,7 @@ export class SfxController {
     this.engine.onFirstInteraction(() => {
       windowObj.setTimeout(() => this.warmCues(HOT_GAMEPLAY_CUES), 0);
       windowObj.setTimeout(() => this.warmRemainingCues(), BACKGROUND_WARM_DELAY_MS);
+      windowObj.setTimeout(() => this.warmProgressionStings(), STING_WARM_DELAY_MS);
     });
 
     for (const config of Object.values(SFX_CUES)) {
@@ -478,6 +486,15 @@ export class SfxController {
     }
   }
 
+  /** Lazily warm the larger .mp3 progression stings one at a time well after cold boot (F463). */
+  private warmProgressionStings(): void {
+    const paths = new Set(Object.values(SFX_CUES).map((config) => config.path).filter((path) => path.endsWith('.mp3')));
+    let chain = Promise.resolve();
+    for (const path of paths) {
+      chain = chain.then(() => this.loadBuffer(path)?.loaded);
+    }
+  }
+
   setVolume(value: number): void {
     const nextVolume = PhaserClamp(Number.isFinite(value) ? value : 1, 0, 1);
     if (this.volume === nextVolume) {
@@ -488,6 +505,10 @@ export class SfxController {
     if (this.output) {
       this.output.gain.value = this.volume;
     }
+  }
+
+  getVolume(): number {
+    return this.volume;
   }
 
   getDebugState(): Record<string, unknown> {
@@ -682,8 +703,12 @@ export class SfxController {
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.loop = Boolean(config.loop);
+      const jitter =
+        playbackOptions?.playbackRateMultiplier === undefined && MICRO_PITCH_VARIATION_CUES.has(cue)
+          ? 1 + (Math.random() * 2 - 1) * MICRO_PITCH_VARIATION_SPAN
+          : 1;
       source.playbackRate.value = PhaserClamp(
-        (config.playbackRate ?? 1) * Math.max(0.05, playbackOptions?.playbackRateMultiplier ?? 1),
+        (config.playbackRate ?? 1) * Math.max(0.05, playbackOptions?.playbackRateMultiplier ?? 1) * jitter,
         0.05,
         4
       );
@@ -703,7 +728,7 @@ export class SfxController {
       }
       gain.connect(this.getOutput(context));
 
-      const startedVoice: SfxVoice = { cue, source, gain, filter };
+      const startedVoice: SfxVoice = { cue, source, gain, filter, onEnd: playbackOptions?.onEnd };
       voice = startedVoice;
       source.onended = () => this.finishVoice(startedVoice);
       this.voices.add(startedVoice);
@@ -711,6 +736,7 @@ export class SfxController {
       cueVoices.add(startedVoice);
       this.voicesByCue.set(cue, cueVoices);
       source.start();
+      playbackOptions?.onStart?.();
 
       if ((config.trimAfterMs ?? 0) > 0) {
         const fadeStart = context.currentTime + (config.trimAfterMs ?? 0) / 1000;
@@ -754,6 +780,7 @@ export class SfxController {
         void 0;
       }
     }
+    voice.onEnd?.();
   }
 
   /** The effects volume, between every voice and the engine's effects bus. */
