@@ -3,13 +3,14 @@ import { isRollingBallObjectId } from '../../../config';
 import { getRollingBallGraphic, rollingBallFrame } from '../../../config/rollingBall';
 import type { RollingBallSettings } from '../../../config/rollingBall';
 import type { TriangleTilePaint } from '../../../config/triangleTileFill';
+import type { SfxCue } from '../../../audio/sfx';
 import type { RoomCoordinates, RoomSnapshot } from '../../../persistence/roomModel';
 import type { PlayerGravityDirection, SpecialTilePlayerEnvironment } from '../specialTiles';
 import type { LoadedFullRoom } from '../worldStreaming';
 import { createBallState, resetBallMotion, type BallSimState } from './rollingBallPhysics';
 import { placeTriangleSprite } from './triangleTexture';
 import { stepUtilityObjects } from './utilityObjects';
-import type { LoadedRoomObject } from './model';
+import type { BounceNoteEffect, LoadedRoomObject } from './model';
 
 interface LiveUtilityOptions<TEdgeWall> {
   getLoadedFullRooms: () => Iterable<LoadedFullRoom<LoadedRoomObject, TEdgeWall>>;
@@ -35,7 +36,13 @@ interface LiveUtilityOptions<TEdgeWall> {
     bouncePadActiveMs: number;
   };
   handlePlayerDeath: (reason: string) => void;
-  playBounceFx: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
+  playBounceFx: (
+    x: number,
+    y: number,
+    roomCoordinates: RoomCoordinates,
+    cue?: SfxCue | null,
+    note?: BounceNoteEffect | null,
+  ) => void;
   isPlayerCrouching?: () => boolean;
   playBallImpactFx?: (x: number, y: number, impactSpeed: number, roomCoordinates: RoomCoordinates) => void;
   playBallRollDustFx?: (x: number, y: number, speed: number, roomCoordinates: RoomCoordinates) => void;
@@ -172,7 +179,7 @@ export class LiveUtilitySession<TEdgeWall> {
       onDefeat: (room, liveObject) => {
         this.hooks.defeat(room as LoadedFullRoom<LoadedRoomObject, TEdgeWall>, liveObject);
       },
-      onBounce: (x, y, coordinates) => this.options.playBounceFx(x, y, coordinates),
+      onBounce: (x, y, coordinates, note) => this.options.playBounceFx(x, y, coordinates, undefined, note),
       onBallImpact: this.options.playBallImpactFx
         ? (x, y, speed, coordinates) => this.options.playBallImpactFx?.(x, y, speed, coordinates)
         : undefined,

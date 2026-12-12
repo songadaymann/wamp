@@ -1,5 +1,7 @@
 export {
   buildBallInspectorState,
+  buildNoteBlockInspectorState,
+  buildRhythmBlockInspectorState,
   buildTriangleInspectorState,
   buildTriangleStampInspectorState,
   buildContainerInspectorState,

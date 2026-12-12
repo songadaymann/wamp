@@ -83,7 +83,7 @@ import {
   type NpcRuntimeStateSnapshot,
 } from './liveObjects/npcController';
 import type {
-  CreateLiveObjectEntryOptions,
+  BounceNoteEffect, CreateLiveObjectEntryOptions,
   LiveObjectExplicitRemovalReason,
   LiveObjectRemovedEvent,
   LiveObjectSwitchStateChangedEvent,
@@ -207,7 +207,7 @@ interface OverworldLiveObjectControllerOptions<TEdgeWall = unknown> {
   playBallRollDustFx?: (x: number, y: number, speed: number, roomCoordinates: RoomCoordinates) => void;
   playSlopeSlideDustFx?: (x: number, y: number, slideDir: number) => void;
   playCollectFx: (x: number, y: number, scoreDelta: number, roomCoordinates: RoomCoordinates, cue?: SfxCue) => void;
-  playBounceFx: (x: number, y: number, roomCoordinates: RoomCoordinates, cue?: SfxCue | null) => void;
+  playBounceFx: (x: number, y: number, roomCoordinates: RoomCoordinates, cue?: SfxCue | null, note?: BounceNoteEffect | null) => void;
   playBombExplosionFx: (x: number, y: number, roomCoordinates: RoomCoordinates) => void;
 }
 
@@ -341,8 +341,7 @@ export class OverworldLiveObjectController<TEdgeWall = unknown> {
         this.applyDirectionalFacing(sprite, config, directionX),
       hasSolidTerrainAtWorldPoint: (room, worldX, worldY) => hasSolidTerrainAtWorldPoint(room, worldX, worldY, this.options.getRoomOrigin),
       getRoomOrigin: this.options.getRoomOrigin,
-      playBounceFx: (x, y, roomCoordinates) =>
-        this.options.playBounceFx(x, y, roomCoordinates),
+      playBounceFx: (x, y, roomCoordinates) => this.options.playBounceFx(x, y, roomCoordinates),
       bouncePadVelocity: this.options.settings.bouncePadVelocity,
       bouncePadCooldownMs: this.options.settings.bouncePadCooldownMs,
     });
@@ -760,6 +759,7 @@ export class OverworldLiveObjectController<TEdgeWall = unknown> {
       key,
       placedInstanceId,
       coopPlate: isCoopPressurePlate({ id: config.id, layer: normalizedLayer, coopPlate }),
+      rhythmBeatDivision: options.rhythmBeatDivision ?? null, noteScaleDegree: options.noteScaleDegree ?? null, noteInstrument: options.noteInstrument ?? null,
       linkedTargetRoomId,
       linkedTargetInstanceId,
       linkedTargetInstanceIds,

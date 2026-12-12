@@ -2,8 +2,11 @@ import type { Goal, GoalMarkerPoint, GoalType } from '../goals/goalSchema';
 import { isCoopPressurePlate } from '../placedObjects/coopPressurePlates';
 import {
   LAYER_NAMES,
+  getPlacedNoteInstrument,
+  getPlacedNoteScaleDegree,
   getPlacedObjectInstanceId,
   getPlacedObjectLayer,
+  getPlacedRhythmBeatDivision,
   type LayerName,
   type PlacedObject,
 } from '../config';
@@ -202,6 +205,9 @@ type CanonicalPlacedObjectPayload = {
   triangleTileFlipX?: string;
   triangleTileFlipY?: string;
   triangleTileGids?: number[];
+  rhythmBeatDivision?: number;
+  noteScaleDegree?: number;
+  noteInstrument?: string;
 };
 
 type CanonicalRoomFingerprintPayload = {
@@ -530,6 +536,9 @@ function buildPlacedObjectSignature(placed: PlacedObject): string {
 function utilityFingerprintFields(placed: PlacedObject): Partial<CanonicalPlacedObjectPayload> {
   const ball = normalizePlacedRollingBall(placed);
   const triangle = normalizePlacedTriangle(placed);
+  const rhythmBeatDivision = getPlacedRhythmBeatDivision(placed);
+  const noteScaleDegree = getPlacedNoteScaleDegree(placed);
+  const noteInstrument = getPlacedNoteInstrument(placed);
   return {
     ...(ball
       ? {
@@ -557,6 +566,9 @@ function utilityFingerprintFields(placed: PlacedObject): Partial<CanonicalPlaced
           triangleBackgroundOn: triangle.backgroundOn,
         }
       : {}),
+    ...(rhythmBeatDivision !== null ? { rhythmBeatDivision } : {}),
+    ...(noteScaleDegree !== null ? { noteScaleDegree } : {}),
+    ...(noteInstrument !== null ? { noteInstrument } : {}),
   };
 }
 
@@ -594,7 +606,10 @@ function compareCanonicalPlacedObjects(
     Number(left.triangleStrokeOn ?? true) - Number(right.triangleStrokeOn ?? true) ||
     Number(left.triangleBackgroundOn ?? true) - Number(right.triangleBackgroundOn ?? true) ||
     (left.triangleTileMode ?? '').localeCompare(right.triangleTileMode ?? '') ||
-    (left.triangleTileGids ?? []).join(',').localeCompare((right.triangleTileGids ?? []).join(','))
+    (left.triangleTileGids ?? []).join(',').localeCompare((right.triangleTileGids ?? []).join(',')) ||
+    (left.rhythmBeatDivision ?? 0) - (right.rhythmBeatDivision ?? 0) ||
+    (left.noteScaleDegree ?? -1) - (right.noteScaleDegree ?? -1) ||
+    (left.noteInstrument ?? '').localeCompare(right.noteInstrument ?? '')
   );
 }
 

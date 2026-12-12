@@ -1,6 +1,8 @@
+import { playMusicalNoteSfx } from '../../../audio/proceduralSfx';
 import { playSfx } from '../../../audio/sfx';
 import { RoomLightingController } from '../../../lighting/controller';
 import { globalRoomMusicController } from '../../../music/controller';
+import { getScaleNoteFrequencyHz } from '../../../music/reactiveAudio';
 import { setFocusedCoordinatesInUrl } from '../../../navigation/worldNavigation';
 import { getDevicePerformanceMode } from '../../../performance/devicePerformanceMode';
 import { performanceAdvisorRuntime } from '../../../performance/performanceAdvisorRuntime';
@@ -100,7 +102,7 @@ export function createWeatherController(host: Pick<OverworldCompositionPorts, 's
 
 export function createRoomAtmosphereController(
   host: Pick<OverworldCompositionPorts,
-    | 'mode' | 'player' | 'playerBody' | 'PLAYER_HEIGHT'
+    | 'scene' | 'mode' | 'player' | 'playerBody' | 'PLAYER_HEIGHT'
     | 'currentRoomCoordinates' | 'getRoomSnapshotViewForCoordinates'
     | 'loadedFullRoomsById' | 'getRoomOrigin' | 'getCellStateAt'
     | 'presenceController' | 'pvpInstanceRenderer'
@@ -124,6 +126,7 @@ export function createRoomAtmosphereController(
     getWeatherController: () => host.weatherController,
     isPlayerInWater: () => host.specialTilesController?.getPlayerEnvironment().inWater ?? false,
     getCurrentGoalRun: () => host.currentGoalRun,
+    getGameplayNowMs: () => gameplayNow(host.scene),
   });
 }
 
@@ -310,8 +313,22 @@ export function createLiveObjectController(
       host.fxController?.playCollectFx(x, y, scoreDelta, cue, harmonized);
       host.lightingController?.triggerFlash(x, y - 6, { radius: 38, color: 0xffe599, alpha: 0.42, durationMs: 160 });
     },
-    playBounceFx: (x, y, roomCoordinates, cue) => {
-      host.fxController?.playBounceFx(x, y, host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates), cue);
+    playBounceFx: (x, y, roomCoordinates, cue, note) => {
+      const playback = host.roomAudioController.getPlaybackOptionsForRoom(roomCoordinates);
+      if (note) {
+        const noteColors = [0xff6b8b, 0xffb347, 0xffe66d, 0x6bf178, 0x5ce1e6, 0x7b9dff, 0xd18bff];
+        const color = noteColors[((Math.floor(note.scaleDegree) % 7) + 7) % 7] ?? 0x7de5ff;
+        if (playback !== null) {
+          const beat = host.roomAtmosphereController.getMusicBeatState();
+          const freq = getScaleNoteFrequencyHz(note.scaleDegree, beat.keyTonic, beat.keyMode);
+          playMusicalNoteSfx(freq, note.instrument, playback?.volumeMultiplier ?? 1);
+        }
+        host.fxController?.playBounceFx(x, y, playback, null);
+        host.fxController?.playNoteSparkleFx(x, y, color);
+        host.lightingController?.triggerFlash(x, y - 4, { radius: 52, color, alpha: 0.56, durationMs: 210 });
+        return;
+      }
+      host.fxController?.playBounceFx(x, y, playback, cue);
       host.lightingController?.triggerFlash(x, y - 4, { radius: 44, color: 0x7de5ff, alpha: 0.45, durationMs: 160 });
     },
     playBombExplosionFx: (x, y, roomCoordinates) => {

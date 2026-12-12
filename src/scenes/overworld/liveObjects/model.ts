@@ -107,10 +107,18 @@ export interface LoadedRoomObjectRuntimeState {
   triggerLatched: boolean;
 }
 
+export interface BounceNoteEffect {
+  scaleDegree: number;
+  instrument: 'square' | 'triangle' | 'saw';
+}
+
 export interface LoadedRoomObject {
   key: string;
   placedInstanceId: string | null;
   coopPlate?: boolean;
+  rhythmBeatDivision?: 1 | 2 | 4 | null;
+  noteScaleDegree?: number | null;
+  noteInstrument?: 'square' | 'triangle' | 'saw' | null;
   linkedTargetRoomId: string | null;
   linkedTargetInstanceId: string | null;
   linkedTargetInstanceIds: string[];
@@ -153,6 +161,9 @@ export interface CreateLiveObjectEntryOptions {
   baseTimeSeed?: number;
   placedInstanceId: string | null;
   coopPlate?: boolean | null;
+  rhythmBeatDivision?: 1 | 2 | 4 | null;
+  noteScaleDegree?: number | null;
+  noteInstrument?: 'square' | 'triangle' | 'saw' | null;
   linkedTargetRoomId: string | null;
   linkedTargetInstanceId: string | null;
   linkedTargetInstanceIds?: string[];

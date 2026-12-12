@@ -40,11 +40,10 @@ import {
   collectRoomPhraseArrangementPhraseIds,
   getRoomPhraseArrangementActiveSlotCount,
 } from './phraseArrangement';
-import { buildMusicPhraseAudition } from './phraseAudition';
-import {
+import type {
+  ArrangementLaneSegment,
+  ArrangementTimeline,
   PhraseArrangementScheduler,
-  type ArrangementLaneSegment,
-  type ArrangementTimeline,
 } from './phraseArrangementPlayback';
 import type { MusicPhraseRecord } from './library';
 import { getPatternDrumSamples } from './patternKit';
@@ -897,7 +896,10 @@ export class RoomMusicController {
     }
 
     const loopDurationSec = getRoomMusicLoopDurationSec(nextArrangement);
-    const { timeline, segments } = await this.loadArrangementTimeline(audioContext, nextArrangement);
+    const [{ timeline, segments }, { PhraseArrangementScheduler: Scheduler }] = await Promise.all([
+      this.loadArrangementTimeline(audioContext, nextArrangement),
+      import('./phraseArrangementPlayback'),
+    ]);
     const openHatVoice = timeline.lanes.has('drums') ? await this.loadOpenHatVoice(audioContext) : null;
     if (!this.isCurrentPlaybackRequest(requestId)) {
       this.recordPlaybackRequestStatus(requestId, options.mode, nextArrangementKey, 'stale');
@@ -923,7 +925,7 @@ export class RoomMusicController {
       this.activePattern = null;
     }
 
-    this.activePattern = this.startArrangementPlayback(nextArrangementKey, timeline, segments, openHatVoice, {
+    this.activePattern = this.startArrangementPlayback(Scheduler, nextArrangementKey, timeline, segments, openHatVoice, {
       loopDurationSec,
       startAt,
       offsetSec: loopOffset,
@@ -1248,6 +1250,7 @@ export class RoomMusicController {
   ): Promise<{ key: string; segment: ArrangementLaneSegment }> {
     // A phrase rendered alone in the arrangement's tempo, key and octave is its slot,
     // shared by every slot that uses it.
+    const { buildMusicPhraseAudition } = await import('./phraseAudition');
     const { key, sequence } = buildMusicPhraseAudition(phrase, arrangement, { adoptPhraseTiming: false, adoptPhraseKey: false });
     const reused = playing?.get(key);
     if (reused) {
@@ -1276,6 +1279,7 @@ export class RoomMusicController {
   }
 
   private startArrangementPlayback(
+    Scheduler: typeof PhraseArrangementScheduler,
     playbackId: string,
     timeline: ArrangementTimeline,
     segments: Map<string, ArrangementLaneSegment>,
@@ -1299,7 +1303,7 @@ export class RoomMusicController {
     const gain = this.createPlaybackGain(audioContext, options);
     const stemMix = this.connectStemMix(audioContext, gain, { lanes: [...timeline.lanes.keys()], mix: options.mix, drive: true });
     gain.connect(masterGain);
-    const scheduler = new PhraseArrangementScheduler(
+    const scheduler = new Scheduler(
       audioContext,
       timeline,
       stemMix.inputs,

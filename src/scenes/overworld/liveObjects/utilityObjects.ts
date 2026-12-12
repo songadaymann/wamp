@@ -30,7 +30,7 @@ import {
 import type { ArcadeObjectBody } from './bodies';
 import { isDynamicArcadeBody } from './bodies';
 import { getLiveObjectBehavior } from './behaviorRegistry';
-import type { LoadedRoomObject } from './model';
+import type { BounceNoteEffect, LoadedRoomObject } from './model';
 import {
   BALL_GRAVITY,
   BALL_ICE_DRAG,
@@ -84,7 +84,7 @@ export interface UtilityStepOptions {
   bounceActiveMs: number;
   onPlayerHurt: () => void;
   onDefeat: (room: UtilityRoom, liveObject: LoadedRoomObject) => void;
-  onBounce: (x: number, y: number, coordinates: { x: number; y: number }) => void;
+  onBounce: (x: number, y: number, coordinates: { x: number; y: number }, note?: BounceNoteEffect | null) => void;
   onBallImpact?: (x: number, y: number, impactSpeed: number, coordinates: { x: number; y: number }) => void;
   onBallRoll?: (x: number, y: number, speed: number, coordinates: { x: number; y: number }) => void;
   onSlopeSlide?: (x: number, y: number, slideDir: number) => void;
@@ -1158,7 +1158,10 @@ function launchFromPads(ball: BallSimState, ballObject: LoadedRoomObject, option
       }
       pad.runtime.cooldownUntil = options.now + options.bounceCooldownMs;
       pad.runtime.activatedUntil = options.now + options.bounceActiveMs;
-      options.onBounce(pad.sprite.x, pad.sprite.y, room.room.coordinates);
+      const note = pad.noteScaleDegree != null
+        ? { scaleDegree: pad.noteScaleDegree, instrument: pad.noteInstrument ?? 'triangle' }
+        : undefined;
+      options.onBounce(pad.sprite.x, pad.sprite.y, room.room.coordinates, note);
       ballObject.sprite.setPosition(ball.x, ball.y);
     }
   }

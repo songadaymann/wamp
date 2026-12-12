@@ -142,6 +142,13 @@ export interface EditorInspectorState {
   ballHurtFriendliesChecked: boolean;
   ballHurtPlayerChecked: boolean;
   ballPushableChecked: boolean;
+  rhythmVisible: boolean;
+  rhythmStatusText: string;
+  rhythmBeatDivisionValue: string;
+  noteVisible: boolean;
+  noteStatusText: string;
+  noteScaleDegreeValue: string;
+  noteInstrumentValue: string;
   triangleVisible: boolean;
   trianglePaintMode: boolean;
   triangleStatusText: string;
@@ -312,6 +319,9 @@ export interface EditorUiBridgeActions {
   onSetFocusedBallHurtFriendlies: (enabled: boolean) => void;
   onSetFocusedBallHurtPlayer: (enabled: boolean) => void;
   onSetFocusedBallPushable: (enabled: boolean) => void;
+  onSetFocusedRhythmBeatDivision: (division: 1 | 2 | 4 | null) => void;
+  onSetFocusedNoteScaleDegree: (degree: number | null) => void;
+  onSetFocusedNoteInstrument: (instrument: 'square' | 'triangle' | 'saw' | null) => void;
   onSetFocusedTriangleFill: (color: string) => void;
   onSetFocusedTriangleTileFill: (enabled: boolean) => void;
   onSetFocusedTriangleSlopeOnly: (enabled: boolean) => void;

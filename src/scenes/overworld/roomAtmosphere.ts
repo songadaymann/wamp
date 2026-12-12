@@ -31,6 +31,7 @@ export interface OverworldRoomAtmosphereHost<TObject = unknown, TEdgeWall = unkn
   getWeatherController(): RoomWeatherController;
   isPlayerInWater?(): boolean;
   getCurrentGoalRun?(): GoalRunState | null;
+  getGameplayNowMs?(): number;
 }
 
 function isGoalRunUrgent(run: GoalRunState | null): boolean {
@@ -79,6 +80,7 @@ export class OverworldRoomAtmosphereController<TObject = LoadedRoomObject, TEdge
       inPlayMode,
       inWater: inPlayMode && this.host.isPlayerInWater?.() === true,
       isUrgentTimer: inPlayMode && isGoalRunUrgent(this.host.getCurrentGoalRun?.() ?? null),
+      gameplayNowMs: this.host.getGameplayNowMs?.() ?? 0,
       currentRoomObjects: (currentLoadedRoom?.liveObjects as readonly LoadedRoomObject[] | undefined) ?? null,
     });
     const beatPulse = beatState.active ? beatState.beatPulse : 0;
