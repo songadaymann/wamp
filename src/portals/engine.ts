@@ -1,3 +1,4 @@
+import { pointInTriangle, triangleVertices } from '../config/trianglePiece';
 import {
   DEFAULT_PORTAL_SPAN_TILES,
   getNormalAngleRad,
@@ -11,6 +12,7 @@ import {
   type PortalGhostTransform,
   type PortalNormal,
   type PortalPairState,
+  type PortalShotObstacles,
   type PortalShotResult,
   type PortalTileCoord,
   type PortalTileGrid,
@@ -183,9 +185,34 @@ function inferHitNormal(
   return dirY > 0 ? 'up' : 'down';
 }
 
+function pointHitsDynamicObstacle(
+  x: number,
+  y: number,
+  obstacles: PortalShotObstacles | undefined,
+): boolean {
+  if (!obstacles) return false;
+  if (obstacles.solidRects) {
+    for (const r of obstacles.solidRects) {
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+        return true;
+      }
+    }
+  }
+  if (obstacles.triangles) {
+    for (const t of obstacles.triangles) {
+      const tri = triangleVertices(t.anchorX, t.anchorY, t.legX, t.legY);
+      if (pointInTriangle({ x, y }, tri.rightAngle, tri.horizontal, tri.vertical)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Casts a line-of-sight portal shot from `(originX, originY)` toward `(targetX, targetY)`.
- * Opens on `portal_wall`, fizzles on `fizzler`, and is blocked by regular `solid` walls.
+ * Opens on `portal_wall`, fizzles on `fizzler`, and is blocked by regular `solid` walls
+ * or dynamic solid obstacles (closed doors, switch blocks, brick boxes, moving platforms, ramps).
  */
 export function raycastPortalShot(
   grid: PortalTileGrid,
@@ -196,6 +223,7 @@ export function raycastPortalShot(
   targetX: number,
   targetY: number,
   maxDistancePx = DEFAULT_MAX_RAY_DISTANCE_PX,
+  obstacles?: PortalShotObstacles,
 ): PortalShotResult {
   const rawDx = targetX - originX;
   const rawDy = targetY - originY;
@@ -216,6 +244,11 @@ export function raycastPortalShot(
   for (let dist = RAY_STEP_PX; dist <= maxDistancePx; dist += RAY_STEP_PX) {
     const sampleX = originX + dirX * dist;
     const sampleY = originY + dirY * dist;
+
+    if (pointHitsDynamicObstacle(sampleX, sampleY, obstacles)) {
+      return { hit: true, outcome: 'blocked', hitX: sampleX, hitY: sampleY, normal: null, portal: null };
+    }
+
     const tx = Math.floor(sampleX / tileSize);
     const ty = Math.floor(sampleY / tileSize);
 

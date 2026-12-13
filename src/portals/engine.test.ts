@@ -83,6 +83,21 @@ describe('spatial portal engine', () => {
     const blocked = raycastPortalShot(grid, pair, 'orange', 32, 32, 32, 4);
     expect(blocked.outcome).toBe('blocked');
     expect(blocked.portal).toBeNull();
+
+    // Closed dynamic door blocks portal shots until opened.
+    const openGrid = createGrid([
+      '##########',
+      '#........P',
+      '#........P',
+      '##########',
+    ]);
+    const closedDoor = { solidRects: [{ left: 72, right: 88, top: 16, bottom: 48 }] };
+    const blockedByDoor = raycastPortalShot(openGrid, pair, 'blue', 24, 32, 152, 32, 900, closedDoor);
+    expect(blockedByDoor.outcome).toBe('blocked');
+    expect(blockedByDoor.portal).toBeNull();
+
+    const throughOpenDoor = raycastPortalShot(openGrid, pair, 'blue', 24, 32, 152, 32, 900, { solidRects: [] });
+    expect(throughOpenDoor.outcome).toBe('placed');
   });
 
   it('carves collision only when both blue and orange portals are linked', () => {

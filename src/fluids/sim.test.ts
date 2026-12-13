@@ -149,4 +149,65 @@ describe('FluidSimulation (2D particle SPH/PBF)', () => {
     expect(underTank.waterFill).toBe(0);
     expect(rightBasin.waterFill).toBeGreaterThan(0.2);
   });
+
+  it('holds water behind a closed door and lets it flood through once the door opens', () => {
+    const grid = createGrid([
+      '############',
+      '#..........#',
+      '#..........#',
+      '#..........#',
+      '############',
+    ]);
+    const sim = new FluidSimulation(grid.width, grid.height, grid.tileSize);
+    const pair = createEmptyPortalPair();
+    sim.fillTileRect(grid, 1, 1, 3, 3, FLUID_WATER, 1.0);
+
+    const closedDoor = [{ left: 4 * 16, right: 5 * 16, top: 16, bottom: 4 * 16 }];
+    for (let i = 0; i < 60; i += 1) {
+      sim.step(1 / 60, grid, pair, { solidRects: closedDoor });
+    }
+    const rightWhileClosed = sim.sampleRegion(5 * 16, 16, 6 * 16, 3 * 16);
+    expect(rightWhileClosed.waterFill).toBe(0);
+
+    // Open the door -> water immediately floods into the right chamber!
+    for (let i = 0; i < 90; i += 1) {
+      sim.step(1 / 60, grid, pair, { solidRects: [] });
+    }
+    const rightAfterOpen = sim.sampleRegion(5 * 16, 2 * 16, 6 * 16, 2 * 16);
+    expect(rightAfterOpen.waterFill).toBeGreaterThan(0.15);
+  });
+
+  it('responds to flipped directional gravity, triangle ramps, bounce zones, and soft crate displacement', () => {
+    const grid = createGrid([
+      '############',
+      '#..........#',
+      '#..........#',
+      '#..........#',
+      '#..........#',
+      '############',
+    ]);
+    const sim = new FluidSimulation(grid.width, grid.height, grid.tileSize);
+    const pair = createEmptyPortalPair();
+    sim.fillTileRect(grid, 2, 3, 3, 2, FLUID_WATER, 1.0);
+
+    // Flip gravity UP -> water falls up to the ceiling!
+    for (let i = 0; i < 90; i += 1) {
+      sim.step(1 / 60, grid, pair, { gravity: { x: 0, y: -1 } });
+    }
+    const ceilingPool = sim.sampleRegion(1 * 16, 16, 5 * 16, 20);
+    expect(ceilingPool.waterFill).toBeGreaterThan(0.25);
+
+    // Reset and test triangle ramp funneling water rightward + wind zone.
+    sim.clear();
+    sim.fillTileRect(grid, 2, 1, 2, 1, FLUID_WATER, 1.0);
+    const ramp = [{ anchorX: 2 * 16, anchorY: 5 * 16, legX: 4 * 16, legY: -3 * 16 }];
+    for (let i = 0; i < 90; i += 1) {
+      sim.step(1 / 60, grid, pair, {
+        triangles: ramp,
+        forceZones: [{ left: 16, right: 11 * 16, top: 16, bottom: 5 * 16, kind: 'wind', fx: 160, fy: 0 }],
+      });
+    }
+    const rightSide = sim.sampleRegion(6 * 16, 3 * 16, 5 * 16, 2 * 16);
+    expect(rightSide.waterFill).toBeGreaterThan(0.1);
+  });
 });

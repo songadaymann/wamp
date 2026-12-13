@@ -360,6 +360,7 @@ export function createPortalObjectController(
     | 'worldStreamingController' | 'mode' | 'scene'
     | 'playerSprite' | 'playerBody' | 'getCollisionReadyLoadedFullRooms' | 'getCollisionReadyLoadedFullRoomById'
     | 'roomTransitionController' | 'teleportPlayerToPortalObject' | 'liveObjectController'
+    | 'specialTilesController'
     | 'getRoomOrigin' | 'externalLaunchGraceUntil' | 'sessionResetController' | 'showTransientStatus'
   >,
 ): OverworldPortalObjectController<RoomEdgeWall> {
@@ -382,6 +383,8 @@ export function createPortalObjectController(
     },
     handlePlayerDeath: (reason) => host.sessionResetController.handlePlayerDeath(reason),
     showTransientStatus: (message) => host.showTransientStatus(message),
+    getRoomGravityDirection: () => host.specialTilesController?.getPlayerEnvironment().gravityDirection ?? 'down',
+    isSpecialTileHidden: (roomId, tileX, tileY) => host.specialTilesController?.isTerrainTileTemporarilyRemoved(roomId, tileX, tileY) ?? false,
   });
   return new OverworldPortalObjectController({
     getMode: () => host.mode,

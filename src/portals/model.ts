@@ -47,6 +47,25 @@ export interface PortalTileGrid {
   getCell(tx: number, ty: number): SurfaceCellKind;
 }
 
+interface PortalObstacleRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface PortalTriangleObstacle {
+  anchorX: number;
+  anchorY: number;
+  legX: number;
+  legY: number;
+}
+
+export interface PortalShotObstacles {
+  solidRects?: readonly PortalObstacleRect[];
+  triangles?: readonly PortalTriangleObstacle[];
+}
+
 export interface PortalShotResult {
   hit: boolean;
   outcome: 'placed' | 'blocked' | 'fizzled' | 'no_fit' | 'miss';

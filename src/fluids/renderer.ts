@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
+import { pointInTriangle, triangleVertices } from '../config/trianglePiece';
 import {
   FLUID_ACID,
   FLUID_LAVA,
   FLUID_PALETTES,
   FLUID_WATER,
+  type FluidSolidRect,
+  type FluidTriangleSolid,
   type NonEmptyFluidType,
 } from './model';
 import type { PortalTileGrid } from '../portals/model';
@@ -155,6 +158,8 @@ export class FluidCanvasRenderer {
     timeSec: number,
     solidGrid?: PortalTileGrid | null,
     vibe?: FluidVibeRenderOptions | null,
+    solidRects?: readonly FluidSolidRect[],
+    triangles?: readonly FluidTriangleSolid[],
   ): void {
     this.lightClusters.length = 0;
     this.waterfallImpacts.length = 0;
@@ -305,18 +310,45 @@ export class FluidCanvasRenderer {
     const invScaleX = this.sim.roomWidthPx / FIELD_WIDTH;
     const invScaleY = this.sim.roomHeightPx / FIELD_HEIGHT;
     const tileSize = this.sim.tileSize;
+    const hasRects = Boolean(solidRects && solidRects.length > 0);
+    const triVerts =
+      triangles && triangles.length > 0
+        ? triangles.map((t) => triangleVertices(t.anchorX, t.anchorY, t.legX, t.legY))
+        : null;
 
     // Metaball silhouette + Tether inverted reflections + waterfall refraction + electric waterline!
     for (let fy = minFy; fy <= maxFy; fy += 1) {
       const row = fy * FIELD_WIDTH;
       const prevRow = Math.max(0, fy - 1) * FIELD_WIDTH;
-      const tileY = solidGrid ? Math.floor(((fy + 0.5) * invScaleY) / tileSize) : -1;
+      const worldY = (fy + 0.5) * invScaleY;
+      const tileY = solidGrid ? Math.floor(worldY / tileSize) : -1;
       const rippleShift = Math.round(Math.sin(fy * 0.42 - timeSec * 4.8) * 2.2);
 
       for (let fx = minFx; fx <= maxFx; fx += 1) {
+        const worldX = (fx + 0.5) * invScaleX;
         if (solidGrid) {
-          const tileX = Math.floor(((fx + 0.5) * invScaleX) / tileSize);
+          const tileX = Math.floor(worldX / tileSize);
           if (solidGrid.getCell(tileX, tileY) !== 'empty') continue;
+        }
+        if (hasRects) {
+          let insideRect = false;
+          for (const rect of solidRects!) {
+            if (worldX >= rect.left && worldX <= rect.right && worldY >= rect.top && worldY <= rect.bottom) {
+              insideRect = true;
+              break;
+            }
+          }
+          if (insideRect) continue;
+        }
+        if (triVerts) {
+          let insideTri = false;
+          for (const tri of triVerts) {
+            if (pointInTriangle({ x: worldX, y: worldY }, tri.rightAngle, tri.horizontal, tri.vertical)) {
+              insideTri = true;
+              break;
+            }
+          }
+          if (insideTri) continue;
         }
         const idx = row + fx;
         const wf = waterF[idx];

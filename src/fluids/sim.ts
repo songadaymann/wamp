@@ -1,3 +1,4 @@
+import { separationFromTriangle } from '../config/trianglePiece';
 import {
   checkPortalCrossing,
   transformVelocityThroughPortal,
@@ -15,8 +16,13 @@ import {
   FLUID_EMPTY,
   FLUID_LAVA,
   FLUID_WATER,
+  type FluidDisplacerRect,
+  type FluidForceZone,
   type FluidParticle,
   type FluidRegionSample,
+  type FluidSolidRect,
+  type FluidStepEnvironment,
+  type FluidTriangleSolid,
   type FluidType,
   type NonEmptyFluidType,
 } from './model';
@@ -324,12 +330,24 @@ export class FluidSimulation {
   }
 
   /** Steps the 2D SPH/PBF particle simulation with 2 stable substeps per frame. */
-  step(dtSec: number, grid: PortalTileGrid, pair: PortalPairState): void {
+  step(
+    dtSec: number,
+    grid: PortalTileGrid,
+    pair: PortalPairState,
+    env?: FluidStepEnvironment,
+  ): void {
     const safeDt = Math.min(1 / 30, Math.max(1 / 240, dtSec));
     if (this.activeCount === 0) {
       this.portalTransferActivity *= Math.pow(0.05, safeDt);
       return;
     }
+
+    const gx = env?.gravity?.x ?? 0;
+    const gy = env?.gravity?.y ?? 1;
+    const solidRects = env?.solidRects;
+    const triangles = env?.triangles;
+    const displacers = env?.displacers;
+    const forceZones = env?.forceZones;
 
     const subSteps = 2;
     const subDt = safeDt / subSteps;
@@ -338,9 +356,19 @@ export class FluidSimulation {
     for (let s = 0; s < subSteps; s += 1) {
       this.buildSpatialHash();
       this.applyViscosity(subDt);
-      this.integratePositions(subDt);
+      this.applyForceZones(subDt, forceZones);
+      this.integratePositions(subDt, gx, gy);
       this.doubleDensityRelaxation(subDt);
-      crossedCount += this.resolvePortalsAndWalls(subDt, grid, pair);
+      crossedCount += this.resolvePortalsAndWalls(
+        subDt,
+        grid,
+        pair,
+        gx,
+        gy,
+        solidRects,
+        triangles,
+        displacers,
+      );
     }
 
     const instantActivity = Math.min(1, crossedCount * 0.25);
@@ -348,6 +376,36 @@ export class FluidSimulation {
       instantActivity,
       this.portalTransferActivity * Math.pow(0.08, safeDt),
     );
+  }
+
+  private applyForceZones(
+    dt: number,
+    forceZones: readonly FluidForceZone[] | undefined,
+  ): void {
+    if (!forceZones || forceZones.length === 0) return;
+
+    for (const p of this.particles) {
+      if (!p.active) continue;
+      for (const zone of forceZones) {
+        if (p.x < zone.left || p.x > zone.right || p.y < zone.top || p.y > zone.bottom) {
+          continue;
+        }
+        if (zone.kind === 'bounce') {
+          if (zone.fx !== 0) p.vx = zone.fx;
+          if (zone.fy !== 0) p.vy = zone.fy;
+        } else if (zone.kind === 'tornado') {
+          const cx = (zone.left + zone.right) * 0.5;
+          const pullX = (cx - p.x) * 10;
+          const swirlX = Math.sin(p.y * 0.14 + p.x * 0.08) * 180;
+          p.vx += (pullX + swirlX + zone.fx) * dt;
+          p.vy += zone.fy * dt;
+        } else {
+          // wind or conveyor acceleration
+          p.vx += zone.fx * dt;
+          p.vy += zone.fy * dt;
+        }
+      }
+    }
   }
 
   private buildSpatialHash(): void {
@@ -416,11 +474,14 @@ export class FluidSimulation {
     }
   }
 
-  private integratePositions(dt: number): void {
+  private integratePositions(dt: number, gx: number, gy: number): void {
+    const accelX = gx * PARTICLE_GRAVITY * dt;
+    const accelY = gy * PARTICLE_GRAVITY * dt;
     for (const p of this.particles) {
       if (!p.active) continue;
       p.portalCooldownSec = Math.max(0, p.portalCooldownSec - dt);
-      p.vy = Math.min(MAX_PARTICLE_SPEED, p.vy + PARTICLE_GRAVITY * dt);
+      p.vx = Math.max(-MAX_PARTICLE_SPEED, Math.min(MAX_PARTICLE_SPEED, p.vx + accelX));
+      p.vy = Math.max(-MAX_PARTICLE_SPEED, Math.min(MAX_PARTICLE_SPEED, p.vy + accelY));
       p.prevX = p.x;
       p.prevY = p.y;
       p.x += p.vx * dt;
@@ -507,6 +568,8 @@ export class FluidSimulation {
     grid: PortalTileGrid,
     entry: SpatialPortal,
     exit: SpatialPortal,
+    gx: number,
+    gy: number,
   ): boolean {
     const ts = this.tileSize;
     const nIn = getNormalVector(entry.normal);
@@ -519,20 +582,25 @@ export class FluidSimulation {
     const halfSpan = entry.mouthLengthPx * 0.5 - 1;
     if (Math.abs(tangentDist) > halfSpan) return false;
 
-    // 1. Standard front-face intake (fluid resting on floor portal or pressing into wall portal).
+    // 1. Standard front-face intake (fluid resting on portal face in gravity direction, or pressing into it).
+    const gravityIntoPortal = -(gx * nIn.x + gy * nIn.y);
+    const speedIntoPortal = -(p.vx * nIn.x + p.vy * nIn.y);
     const onFrontMouth =
       normalDist >= -6 &&
-      normalDist <= (entry.normal === 'up' ? 9 : 7) &&
-      (entry.normal !== 'down' || p.vy < -25);
+      normalDist <= (gravityIntoPortal > 0.5 ? 9 : 7) &&
+      (gravityIntoPortal >= -0.2 || speedIntoPortal > 25);
 
-    // 2. Underside 1-tile tank-floor drain: portal placed on underside ('down') of a 1-tile tank floor.
+    // 2. Backside 1-tile tank drain: portal placed on the opposite side of a 1-tile tank wall
+    // (when gravity pushes fluid toward that wall from the backside, e.g., underside of a floor tank
+    // under normal gravity, or topside of a ceiling tank under inverted gravity!).
     let onTankBackside = false;
-    if (entry.normal === 'down') {
-      const aboveFloorY = entry.anchorTy * ts;
-      if (p.y <= aboveFloorY + 2 && p.y >= aboveFloorY - 10) {
+    if (gx * nIn.x + gy * nIn.y > 0.5) {
+      // Backside face lies 1 tile behind the portal's mouth plane along -nIn.
+      const backFaceDist = -(relX * nIn.x + relY * nIn.y) - ts;
+      if (backFaceDist >= -2 && backFaceDist <= 10) {
         const tx = Math.floor(p.x / ts);
-        const aboveTy = entry.anchorTy - 1;
-        if (aboveTy >= 0 && grid.getCell(tx, aboveTy) === 'empty') {
+        const ty = Math.floor(p.y / ts);
+        if (tx >= 0 && ty >= 0 && tx < this.tileCols && ty < this.tileRows && grid.getCell(tx, ty) === 'empty') {
           onTankBackside = true;
         }
       }
@@ -552,14 +620,14 @@ export class FluidSimulation {
           ? 220
           : 120;
 
-    // Give hydrostatic drain particles a natural downward entry speed if resting in a tank.
+    // Give hydrostatic drain particles a natural entry speed if resting in a tank.
     const effectiveVx = onTankBackside ? p.vx * 0.3 : p.vx;
     const effectiveVy = onTankBackside ? Math.max(175, Math.abs(p.vy)) : p.vy;
     const outVel =
       onTankBackside
         ? {
             x: nOut.x * minExitSpeed + (exit.normal === 'left' || exit.normal === 'right' ? 0 : clampedTangent * 1.4),
-            y: nOut.y * minExitSpeed + (exit.normal === 'left' || exit.normal === 'right' ? -36 : 0),
+            y: nOut.y * minExitSpeed + (exit.normal === 'left' || exit.normal === 'right' ? -36 * gy : 0),
           }
         : transformVelocityThroughPortal(entry, exit, effectiveVx, effectiveVy, minExitSpeed);
 
@@ -574,10 +642,76 @@ export class FluidSimulation {
     return true;
   }
 
+  private resolveCircleAgainstRect(
+    p: FluidParticle,
+    left: number,
+    right: number,
+    top: number,
+    bottom: number,
+    radius: number,
+    softFactor = 1.0,
+    surfaceVx = 0,
+    surfaceVy = 0,
+  ): void {
+    const closestX = Math.max(left, Math.min(right, p.x));
+    const closestY = Math.max(top, Math.min(bottom, p.y));
+    const dx = p.x - closestX;
+    const dy = p.y - closestY;
+    const dist2 = dx * dx + dy * dy;
+
+    if (dist2 >= radius * radius) return;
+
+    if (dist2 > 1e-4) {
+      const dist = Math.sqrt(dist2);
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const pen = (radius - dist) * softFactor;
+      p.x += nx * pen;
+      p.y += ny * pen;
+      const relVx = p.vx - surfaceVx;
+      const relVy = p.vy - surfaceVy;
+      const vn = relVx * nx + relVy * ny;
+      if (vn < 0) {
+        const bounce = softFactor >= 0.99 ? 1.18 : 0.65;
+        p.vx -= bounce * vn * nx;
+        p.vy -= bounce * vn * ny;
+      }
+      if (surfaceVx !== 0 || surfaceVy !== 0) {
+        p.vx += (surfaceVx - p.vx) * 0.15;
+        p.vy += (surfaceVy - p.vy) * 0.15;
+      }
+    } else {
+      // Deep inside rect: eject toward nearest face.
+      const penL = p.x - left;
+      const penR = right - p.x;
+      const penT = p.y - top;
+      const penB = bottom - p.y;
+      const minPen = Math.min(penL, penR, penT, penB);
+      if (minPen === penT) {
+        p.y = top - radius * softFactor;
+        p.vy = Math.min(surfaceVy, p.vy);
+      } else if (minPen === penB) {
+        p.y = bottom + radius * softFactor;
+        p.vy = Math.max(surfaceVy, p.vy);
+      } else if (minPen === penL) {
+        p.x = left - radius * softFactor;
+        p.vx = Math.min(surfaceVx, p.vx);
+      } else {
+        p.x = right + radius * softFactor;
+        p.vx = Math.max(surfaceVx, p.vx);
+      }
+    }
+  }
+
   private resolvePortalsAndWalls(
     dt: number,
     grid: PortalTileGrid,
     pair: PortalPairState,
+    gx: number,
+    gy: number,
+    solidRects?: readonly FluidSolidRect[],
+    triangles?: readonly FluidTriangleSolid[],
+    displacers?: readonly FluidDisplacerRect[],
   ): number {
     const invDt = 1 / dt;
     const ts = this.tileSize;
@@ -591,11 +725,11 @@ export class FluidSimulation {
       p.vx = Math.max(-MAX_PARTICLE_SPEED, Math.min(MAX_PARTICLE_SPEED, (p.x - p.prevX) * invDt));
       p.vy = Math.max(-MAX_PARTICLE_SPEED, Math.min(MAX_PARTICLE_SPEED, (p.y - p.prevY) * invDt));
 
-      // Check linked spatial portals FIRST (including 1-tile tank underside drains!).
+      // Check linked spatial portals FIRST (including 1-tile tank backside drains!).
       if (linked && p.portalCooldownSec <= 0) {
         const drained =
-          this.tryDrainParticleThroughPortal(p, grid, pair.blue!, pair.orange!) ||
-          this.tryDrainParticleThroughPortal(p, grid, pair.orange!, pair.blue!);
+          this.tryDrainParticleThroughPortal(p, grid, pair.blue!, pair.orange!, gx, gy) ||
+          this.tryDrainParticleThroughPortal(p, grid, pair.orange!, pair.blue!, gx, gy);
         if (drained) {
           crossedCount += 1;
           continue;
@@ -639,7 +773,7 @@ export class FluidSimulation {
         p.vx *= 0.94;
       }
 
-      // Resolve against solid tiles (Portal Walls stay solid to fluid so 1-tile tanks never leak!).
+      // Resolve against solid terrain tiles (Portal Walls stay solid so 1-tile tanks never leak!).
       const tx = Math.floor(p.x / ts);
       const ty = Math.floor(p.y / ts);
       const minTx = Math.max(0, tx - 1);
@@ -647,56 +781,94 @@ export class FluidSimulation {
       const minTy = Math.max(0, ty - 1);
       const maxTy = Math.min(this.tileRows - 1, ty + 1);
 
-      for (let gy = minTy; gy <= maxTy; gy += 1) {
-        for (let gx = minTx; gx <= maxTx; gx += 1) {
-          if (grid.getCell(gx, gy) === 'empty') continue;
+      for (let gty = minTy; gty <= maxTy; gty += 1) {
+        for (let gtx = minTx; gtx <= maxTx; gtx += 1) {
+          if (grid.getCell(gtx, gty) === 'empty') continue;
+          this.resolveCircleAgainstRect(
+            p,
+            gtx * ts,
+            (gtx + 1) * ts,
+            gty * ts,
+            (gty + 1) * ts,
+            PARTICLE_WALL_RADIUS,
+          );
+        }
+      }
 
-          const left = gx * ts;
-          const right = left + ts;
-          const top = gy * ts;
-          const bottom = top + ts;
+      // Resolve against dynamic solid objects (closed doors, switch blocks, brick boxes, moving platforms, cages).
+      if (solidRects && solidRects.length > 0) {
+        for (const rect of solidRects) {
+          if (
+            p.x + PARTICLE_WALL_RADIUS < rect.left ||
+            p.x - PARTICLE_WALL_RADIUS > rect.right ||
+            p.y + PARTICLE_WALL_RADIUS < rect.top ||
+            p.y - PARTICLE_WALL_RADIUS > rect.bottom
+          ) {
+            continue;
+          }
+          this.resolveCircleAgainstRect(
+            p,
+            rect.left,
+            rect.right,
+            rect.top,
+            rect.bottom,
+            PARTICLE_WALL_RADIUS,
+            1.0,
+            rect.vx ?? 0,
+            rect.vy ?? 0,
+          );
+        }
+      }
 
-          const closestX = Math.max(left, Math.min(right, p.x));
-          const closestY = Math.max(top, Math.min(bottom, p.y));
-          const dx = p.x - closestX;
-          const dy = p.y - closestY;
-          const dist2 = dx * dx + dy * dy;
+      // Resolve against diagonal triangle ramps so waterfalls cascade smoothly down slopes!
+      if (triangles && triangles.length > 0) {
+        for (const tri of triangles) {
+          const minX = Math.min(tri.anchorX, tri.anchorX + tri.legX) - PARTICLE_WALL_RADIUS;
+          const maxX = Math.max(tri.anchorX, tri.anchorX + tri.legX) + PARTICLE_WALL_RADIUS;
+          const minY = Math.min(tri.anchorY, tri.anchorY + tri.legY) - PARTICLE_WALL_RADIUS;
+          const maxY = Math.max(tri.anchorY, tri.anchorY + tri.legY) + PARTICLE_WALL_RADIUS;
+          if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
 
-          if (dist2 < PARTICLE_WALL_RADIUS * PARTICLE_WALL_RADIUS) {
-            if (dist2 > 1e-4) {
-              const dist = Math.sqrt(dist2);
-              const nx = dx / dist;
-              const ny = dy / dist;
-              const pen = PARTICLE_WALL_RADIUS - dist;
-              p.x += nx * pen;
-              p.y += ny * pen;
+          const sep = separationFromTriangle(tri.anchorX, tri.anchorY, tri.legX, tri.legY, p.x, p.y);
+          if (sep) {
+            const len = Math.hypot(sep.dx, sep.dy);
+            if (len > 1e-4) {
+              const nx = sep.dx / len;
+              const ny = sep.dy / len;
+              p.x += sep.dx + nx * (PARTICLE_WALL_RADIUS * 0.45);
+              p.y += sep.dy + ny * (PARTICLE_WALL_RADIUS * 0.45);
               const vn = p.vx * nx + p.vy * ny;
               if (vn < 0) {
-                p.vx -= (1.18 * vn) * nx;
-                p.vy -= (1.18 * vn) * ny;
-              }
-            } else {
-              // Deep inside solid tile: eject to nearest face.
-              const penL = p.x - left;
-              const penR = right - p.x;
-              const penT = p.y - top;
-              const penB = bottom - p.y;
-              const minPen = Math.min(penL, penR, penT, penB);
-              if (minPen === penT) {
-                p.y = top - PARTICLE_WALL_RADIUS;
-                p.vy = Math.min(0, p.vy);
-              } else if (minPen === penB) {
-                p.y = bottom + PARTICLE_WALL_RADIUS;
-                p.vy = Math.max(0, p.vy);
-              } else if (minPen === penL) {
-                p.x = left - PARTICLE_WALL_RADIUS;
-                p.vx = Math.min(0, p.vx);
-              } else {
-                p.x = right + PARTICLE_WALL_RADIUS;
-                p.vx = Math.max(0, p.vx);
+                p.vx -= 1.08 * vn * nx;
+                p.vy -= 1.08 * vn * ny;
               }
             }
           }
+        }
+      }
+
+      // Soft Archimedes displacement around buoyant crates (raises water level gently without jamming).
+      if (displacers && displacers.length > 0) {
+        for (const disp of displacers) {
+          if (
+            p.x + 2 < disp.left ||
+            p.x - 2 > disp.right ||
+            p.y + 2 < disp.top ||
+            p.y - 2 > disp.bottom
+          ) {
+            continue;
+          }
+          this.resolveCircleAgainstRect(
+            p,
+            disp.left + 2,
+            disp.right - 2,
+            disp.top + 2,
+            disp.bottom - 2,
+            2.2,
+            0.38,
+            disp.vx ?? 0,
+            disp.vy ?? 0,
+          );
         }
       }
     }

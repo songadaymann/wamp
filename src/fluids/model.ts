@@ -35,6 +35,55 @@ export interface FluidRegionSample {
   particleCount: number;
 }
 
+export interface FluidSolidRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  /** Optional surface carry velocity (moving platforms). */
+  vx?: number;
+  vy?: number;
+}
+
+export interface FluidTriangleSolid {
+  anchorX: number;
+  anchorY: number;
+  legX: number;
+  legY: number;
+}
+
+export interface FluidDisplacerRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  vx?: number;
+  vy?: number;
+}
+
+export interface FluidForceZone {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  kind: 'wind' | 'bounce' | 'conveyor' | 'tornado';
+  fx: number;
+  fy: number;
+}
+
+export interface FluidStepEnvironment {
+  /** Unit gravity vector (defaults to { x: 0, y: 1 }). */
+  gravity?: { x: number; y: number };
+  /** Active dynamic solid blockers (closed doors, switch blocks, brick boxes, moving platforms, cages). */
+  solidRects?: readonly FluidSolidRect[];
+  /** Active triangle ramps that funnel liquid smoothly along diagonal slopes. */
+  triangles?: readonly FluidTriangleSolid[];
+  /** Softly displacing buoyant objects (crates) that nudge water upward without jamming shafts. */
+  displacers?: readonly FluidDisplacerRect[];
+  /** Active force zones (bounce pads, springs, wind, conveyors, tornados). */
+  forceZones?: readonly FluidForceZone[];
+}
+
 interface FluidRgb {
   r: number;
   g: number;

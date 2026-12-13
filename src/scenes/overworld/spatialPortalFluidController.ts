@@ -51,6 +51,13 @@ import { getTetherVibeSettings } from '../../visuals/tetherVibeSettings';
 import { getRollingBallSimState } from './liveObjects/liveUtilitySession';
 import type { LoadedRoomObject } from './liveObjects';
 import { setActiveFluidSensorProbe } from './liveObjects/triggers';
+import { getGravityVector, type PlayerGravityDirection } from './specialTiles';
+import {
+  collectLiveFluidObstacles,
+  createEmptyFluidObstacles,
+  extractStaticTileForceZones,
+  type CollectedRoomFluidObstacles,
+} from './spatialFluidObstacles';
 import { getTerrainTileCollisionProfile } from './terrainCollision';
 import type { LoadedFullRoom } from './worldStreaming';
 
@@ -67,6 +74,8 @@ interface RoomSpatialRuntime {
   originY: number;
   grid: PortalTileGrid;
   fluidSeeds: FluidSeedTile[];
+  staticTileForceZones: ReturnType<typeof extractStaticTileForceZones>;
+  liveObstacles: CollectedRoomFluidObstacles;
   hasPortalWalls: boolean;
   hasPortalGun: boolean;
   pair: PortalPairState;
@@ -95,6 +104,8 @@ export interface OverworldSpatialPortalFluidHost<TEdgeWall> {
   grantExternalLaunchGrace: (durationMs: number) => void;
   handlePlayerDeath: (reason: string) => void;
   showTransientStatus: (message: string) => void;
+  getRoomGravityDirection?: () => PlayerGravityDirection;
+  isSpecialTileHidden?: (roomId: string, tileX: number, tileY: number) => boolean;
   playRoomSfx?: (cue: SfxCue, coordinates: RoomCoordinates) => void;
 }
 
@@ -132,7 +143,10 @@ function roomUsesSpatialPortalsOrFluids(room: RoomSnapshot): boolean {
   );
 }
 
-function buildRoomPortalTileGrid(room: RoomSnapshot): {
+function buildRoomPortalTileGrid(
+  room: RoomSnapshot,
+  isTileHidden?: (tileX: number, tileY: number) => boolean,
+): {
   grid: PortalTileGrid;
   fluidSeeds: FluidSeedTile[];
   hasPortalWalls: boolean;
@@ -153,13 +167,18 @@ function buildRoomPortalTileGrid(room: RoomSnapshot): {
           hasPortalWalls = true;
           continue;
         }
+        // One-way platforms act as drainage grates (let fluids and portal shots pass cleanly).
+        if (isSpecialTileKindGid(decoded.gid, 'oneWayPlatform')) {
+          continue;
+        }
         const fluidType = getSpecialFluidTypeForGid(decoded.gid);
         if (fluidType !== null) {
           fluidSeeds.push({ tx, ty, type: fluidType });
           continue;
         }
       }
-      if (getTerrainTileCollisionProfile(room, tx, ty).hasCollision) {
+      const profile = getTerrainTileCollisionProfile(room, tx, ty);
+      if (profile.hasCollision && !profile.isSmartBackgroundSurface) {
         cells[ty * ROOM_WIDTH + tx] = 'solid';
       }
     }
@@ -189,7 +208,12 @@ function buildRoomPortalTileGrid(room: RoomSnapshot): {
     tileSize: TILE_SIZE,
     getCell(tx: number, ty: number): SurfaceCellKind {
       if (tx < 0 || ty < 0 || tx >= ROOM_WIDTH || ty >= ROOM_HEIGHT) return 'solid';
-      return cells[ty * ROOM_WIDTH + tx];
+      const cell = cells[ty * ROOM_WIDTH + tx];
+      // Broken bricks and crumbled blocks immediately open up to fluids and portal shots!
+      if (cell === 'solid' && isTileHidden?.(tx, ty)) {
+        return 'empty';
+      }
+      return cell;
     },
   };
 
@@ -434,7 +458,13 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
     }
 
     const origin = this.host.getRoomOrigin(loadedRoom.room.coordinates);
-    const { grid, fluidSeeds, hasPortalWalls, hasPortalGun } = buildRoomPortalTileGrid(loadedRoom.room);
+    const roomId = loadedRoom.room.id;
+    const { grid, fluidSeeds, hasPortalWalls, hasPortalGun } = buildRoomPortalTileGrid(
+      loadedRoom.room,
+      (tx, ty) => this.host.isSpecialTileHidden?.(roomId, tx, ty) ?? false,
+    );
+    const staticTileForceZones = extractStaticTileForceZones(loadedRoom.room);
+    const liveObstacles = createEmptyFluidObstacles();
     const fluidSim = new FluidSimulation(ROOM_WIDTH, ROOM_HEIGHT, TILE_SIZE);
     if (fluidSeeds.length > 0) {
       fluidSim.seedFromFluidTiles(grid, fluidSeeds);
@@ -496,6 +526,8 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       originY: origin.y,
       grid,
       fluidSeeds,
+      staticTileForceZones,
+      liveObstacles,
       hasPortalWalls,
       hasPortalGun,
       pair: createEmptyPortalPair(),
@@ -662,6 +694,8 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       originY,
       targetX,
       targetY,
+      undefined,
+      runtime.liveObstacles,
     );
 
     runtime.beams.push({
@@ -699,8 +733,26 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
   ): void {
     const playerBody = this.host.getPlayerBody();
 
-    // 1. Step 2D SPH particle fluid simulation!
-    runtime.fluidSim.step(dtSec, runtime.grid, runtime.pair);
+    // 1. Collect live dynamic blockers (closed doors/trapdoors, solid switch/rhythm blocks,
+    // brick boxes, moving platforms, cages), triangle ramps, crate displacers & force zones!
+    const obstacles = collectLiveFluidObstacles(
+      loadedRoom.liveObjects,
+      runtime.staticTileForceZones,
+      runtime.originX,
+      runtime.originY,
+      runtime.liveObstacles,
+    );
+    const gravityDir = this.host.getRoomGravityDirection?.() ?? 'down';
+    const gravityVec = getGravityVector(gravityDir);
+
+    // Step 2D SPH particle fluid simulation with live WAMP obstacles & room gravity!
+    runtime.fluidSim.step(dtSec, runtime.grid, runtime.pair, {
+      gravity: gravityVec,
+      solidRects: obstacles.solidRects,
+      triangles: obstacles.triangles,
+      displacers: obstacles.displacers,
+      forceZones: obstacles.forceZones,
+    });
 
     // 2. Player interactions (Portal Gun pickup, Fizzler, Fluid splash/hazards, Portal crossing).
     if (playerBody) {
@@ -869,14 +921,20 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       const lx = body.x - runtime.originX;
       const ly = body.y - runtime.originY;
 
-      // B. Buoyant Crates (pushable objects float upward & ride currents in water!)
+      // B. Buoyant Crates (float opposite active room gravity & ride currents in water!)
       if (isPushableObjectConfig(liveObject.config) && runtime.fluidSim.getActiveParticleCount() > 0) {
         const sample = runtime.fluidSim.sampleRegion(lx, ly, body.width, body.height);
         if (sample.totalFill > 0.12) {
           const liftAccel = Math.min(1150, sample.totalFill * 1450);
-          body.velocity.y = Math.max(-145, body.velocity.y - liftAccel * dtSec);
-          body.velocity.y *= Math.pow(0.25, dtSec);
-          body.velocity.x += (sample.flowVx - body.velocity.x) * Math.min(1, dtSec * 3.0);
+          if (gravityVec.y !== 0) {
+            body.velocity.y = Math.max(-145, Math.min(145, body.velocity.y - gravityVec.y * liftAccel * dtSec));
+            body.velocity.y *= Math.pow(0.25, dtSec);
+            body.velocity.x += (sample.flowVx - body.velocity.x) * Math.min(1, dtSec * 3.0);
+          } else {
+            body.velocity.x = Math.max(-145, Math.min(145, body.velocity.x - gravityVec.x * liftAccel * dtSec));
+            body.velocity.x *= Math.pow(0.25, dtSec);
+            body.velocity.y += (sample.flowVy - body.velocity.y) * Math.min(1, dtSec * 3.0);
+          }
           if (Math.hypot(body.velocity.x, body.velocity.y) > 35) {
             runtime.fluidSim.applySplashImpulse(
               lx + body.width * 0.5,
@@ -946,7 +1004,7 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       ? (this.host.scene.textures.get(backdropKey).getSourceImage() as HTMLCanvasElement)
       : null;
 
-    // Render 2D SPH metaball fluid surface clipped cleanly to solid tiles, with Tether reflections & waterfall refraction!
+    // Render 2D SPH metaball fluid surface clipped cleanly to solid tiles, closed doors & ramps!
     const vibeSettings = getTetherVibeSettings();
     runtime.fluidRenderer?.render(
       this.elapsedSec,
@@ -958,6 +1016,8 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
             waterlineStrength: vibeSettings.waterlineGlow,
           }
         : null,
+      runtime.liveObstacles.solidRects,
+      runtime.liveObstacles.triangles,
     );
 
     // Emit periodic mist + glint spray where falling portal waterfalls slam into pools or floors!
@@ -1044,6 +1104,8 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       fromY,
       targetX,
       targetY,
+      undefined,
+      runtime.liveObstacles,
     );
     return {
       fromX,
