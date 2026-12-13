@@ -10,6 +10,7 @@ import {
   SPECIAL_TILESET_FIRST_GID,
 } from '../../config';
 import type { RoomSnapshot } from '../../persistence/roomModel';
+import type { TetherVibeSpatialSnapshot } from '../../visuals/tetherVibeLoader';
 import type { LoadedRoomObject } from './liveObjects';
 import type {
   OverworldSpatialPortalFluidController,
@@ -55,6 +56,10 @@ export class LazySpatialPortalFluidController<TEdgeWall = unknown> {
 
   isBodyInDynamicWater(body: Phaser.Physics.Arcade.Body): boolean {
     return this.instance?.isBodyInDynamicWater(body) ?? false;
+  }
+
+  consumeTetherVibeSnapshot(roomId: string): TetherVibeSpatialSnapshot | null {
+    return this.instance?.consumeTetherVibeSnapshot(roomId) ?? null;
   }
 
   update(): void {

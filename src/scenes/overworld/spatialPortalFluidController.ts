@@ -42,6 +42,12 @@ import {
 } from '../../portals/model';
 import { WavyPortalWindowRenderer, type PortalShotBeam } from '../../portals/renderer';
 import { buildRoomSnapshotTexture } from '../../visuals/roomSnapshotTexture';
+import {
+  type TetherVibePortalLight,
+  type TetherVibeSpatialSnapshot,
+  type TetherVibeSplashEvent,
+} from '../../visuals/tetherVibeLoader';
+import { getTetherVibeSettings } from '../../visuals/tetherVibeSettings';
 import { getRollingBallSimState } from './liveObjects/liveUtilitySession';
 import type { LoadedRoomObject } from './liveObjects';
 import { setActiveFluidSensorProbe } from './liveObjects/triggers';
@@ -71,6 +77,8 @@ interface RoomSpatialRuntime {
   playBackdropOverlay: Phaser.GameObjects.Image | null;
   playBackdropTextureKey: string | null;
   beams: PortalShotBeam[];
+  pendingSplashes: TetherVibeSplashEvent[];
+  lastWaterfallSplashSec: number;
   playModeActive: boolean;
 }
 
@@ -257,6 +265,43 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
     const ly = worldY - runtime.originY;
     const sample = runtime.fluidSim.sampleRegion(lx - 8, ly - 8, 16, 16);
     return sample.totalFill > 0.22;
+  }
+
+  /** Supplies live portal lights, dynamic fluid glow centroids, and splash bursts to TetherVibeRuntime. */
+  consumeTetherVibeSnapshot(roomId: string): TetherVibeSpatialSnapshot | null {
+    const runtime = this.rooms.get(roomId);
+    if (!runtime || !runtime.playModeActive) return null;
+
+    const portals: TetherVibePortalLight[] = [];
+    if (runtime.pair.blue) {
+      portals.push({
+        x: runtime.pair.blue.worldX,
+        y: runtime.pair.blue.worldY,
+        color: 'blue',
+        bloom: runtime.pair.blue.bloom,
+      });
+    }
+    if (runtime.pair.orange) {
+      portals.push({
+        x: runtime.pair.orange.worldX,
+        y: runtime.pair.orange.worldY,
+        color: 'orange',
+        bloom: runtime.pair.orange.bloom,
+      });
+    }
+
+    const fluidLights = runtime.fluidRenderer ? [...runtime.fluidRenderer.getLightClusters()] : [];
+    const splashes = runtime.pendingSplashes.length > 0 ? runtime.pendingSplashes.splice(0) : [];
+
+    if (portals.length === 0 && fluidLights.length === 0 && splashes.length === 0) {
+      return null;
+    }
+    return { portals, fluidLights, splashes };
+  }
+
+  private queueSplash(runtime: RoomSpatialRuntime, splash: TetherVibeSplashEvent): void {
+    if (runtime.pendingSplashes.length >= 12) return;
+    runtime.pendingSplashes.push(splash);
   }
 
   update(): void {
@@ -461,6 +506,8 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       playBackdropOverlay,
       playBackdropTextureKey,
       beams: [],
+      pendingSplashes: [],
+      lastWaterfallSplashSec: 0,
       playModeActive: true,
     };
 
@@ -630,6 +677,13 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
     if (shot.outcome === 'placed' && shot.portal) {
       runtime.pair[color] = shot.portal;
       this.tapPortalColor = color === 'blue' ? 'orange' : 'blue';
+      this.queueSplash(runtime, {
+        x: runtime.originX + shot.portal.worldX,
+        y: runtime.originY + shot.portal.worldY,
+        kind: 'portal',
+        intensity: 1.0,
+        color: color === 'blue' ? 0x4ccfff : 0xff9434,
+      });
       playSfx('warp');
     } else if (shot.outcome === 'fizzled') {
       this.host.showTransientStatus('Portal shot fizzled on Phase Fizzler!');
@@ -722,6 +776,14 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
               24,
               this.playerWasInDynamicWater ? 0.24 : 0.9,
             );
+            this.queueSplash(runtime, {
+              x: playerBody.center.x,
+              y: playerBody.bottom - 3,
+              vx: playerBody.velocity.x,
+              vy: playerBody.velocity.y,
+              kind: 'water',
+              intensity: this.playerWasInDynamicWater ? 0.45 : 1.05,
+            });
           }
           this.playerWasInDynamicWater = inWaterNow;
         }
@@ -741,6 +803,15 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
               runtime.originY + crossing.y,
               { x: crossing.vx, y: crossing.vy },
             );
+            this.queueSplash(runtime, {
+              x: runtime.originX + crossing.x,
+              y: runtime.originY + crossing.y,
+              vx: crossing.vx * 0.25,
+              vy: crossing.vy * 0.25,
+              kind: 'portal',
+              intensity: 1.15,
+              color: 0x6ae2ff,
+            });
             this.playerPortalCooldownUntil = nowMs + 150;
             playSfx('warp');
           }
@@ -869,8 +940,44 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       }
     }
 
-    // Render 2D SPH metaball fluid surface clipped cleanly to solid tiles.
-    runtime.fluidRenderer?.render(this.elapsedSec, runtime.grid);
+    const backdropKey = runtime.playBackdropTextureKey ?? loadedRoom.textureKey;
+    const backdropCanvas = this.host.scene.textures.exists(backdropKey)
+      ? (this.host.scene.textures.get(backdropKey).getSourceImage() as HTMLCanvasElement)
+      : null;
+
+    // Render 2D SPH metaball fluid surface clipped cleanly to solid tiles, with Tether reflections & waterfall refraction!
+    const vibeSettings = getTetherVibeSettings();
+    runtime.fluidRenderer?.render(
+      this.elapsedSec,
+      runtime.grid,
+      vibeSettings.enabled
+        ? {
+            backdropCanvas,
+            reflectionStrength: vibeSettings.waterReflections,
+            waterlineStrength: vibeSettings.waterlineGlow,
+          }
+        : null,
+    );
+
+    // Emit periodic mist + glint spray where falling portal waterfalls slam into pools or floors!
+    if (
+      vibeSettings.enabled &&
+      vibeSettings.ripplesAndSplashes > 0.01 &&
+      runtime.fluidRenderer &&
+      this.elapsedSec - runtime.lastWaterfallSplashSec > 0.14
+    ) {
+      const impacts = runtime.fluidRenderer.getWaterfallImpacts();
+      if (impacts.length > 0) {
+        runtime.lastWaterfallSplashSec = this.elapsedSec;
+        const impact = impacts[0];
+        this.queueSplash(runtime, {
+          x: runtime.originX + impact.x,
+          y: runtime.originY + impact.y,
+          kind: impact.kind,
+          intensity: 0.42,
+        });
+      }
+    }
 
     if (!runtime.portalRenderer) return;
 
@@ -902,10 +1009,6 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       runtime.fluidSim.getPortalTransferActivity(),
     );
 
-    const backdropKey = runtime.playBackdropTextureKey ?? loadedRoom.textureKey;
-    const backdropCanvas = this.host.scene.textures.exists(backdropKey)
-      ? (this.host.scene.textures.get(backdropKey).getSourceImage() as HTMLCanvasElement)
-      : null;
     if (!backdropCanvas) return;
 
     const aimPreview =

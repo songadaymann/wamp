@@ -61,7 +61,8 @@ const deferredTools = [/^src\/debug\//, /^src\/main\/resourceDebug\.ts$/, /^src\
   /^src\/analytics\/replay\/player\.ts$/, /^src\/mint\/roomMetadataRender\.ts$/,
   /^src\/mint\/roomWalletRecovery(Lifecycle|Runtime)\.ts$/, /^src\/ui\/setup\/ownerCollectionReminder\.ts$/,
   /^src\/scenes\/overworld\/liveObjects\/swordsmanController\.ts$/,
-  /^src\/scenes\/overworld\/spatialPortalFluidController\.ts$/];
+  /^src\/scenes\/overworld\/spatialPortalFluidController\.ts$/,
+  /^src\/visuals\/tetherVibe(Runtime|TunerUi)\.ts$/];
 for (const module of bootModules) {
   if (deferredTools.some(pattern => pattern.test(module))) throw new Error(`${module} has returned to the startup bundle.`);
 }

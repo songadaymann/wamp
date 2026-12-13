@@ -3,6 +3,10 @@ import { roomLightingUsesDynamicOverlay, type RoomLightingEmitter } from '../../
 import { resolvePlayerAuraDarkAuraDiameter } from '../../lighting/presets';
 import type { RoomLightingController } from '../../lighting/controller';
 import type { RoomCoordinates, RoomSnapshot, RoomSnapshotView } from '../../persistence/roomModel';
+import {
+  LazyTetherVibeController,
+  type TetherVibeSpatialSnapshot,
+} from '../../visuals/tetherVibeLoader';
 import type { RoomWeatherController } from '../../weather/controller';
 import { getCachedRoomWeatherSurfaceSegments } from '../../weather/surfaces';
 import type { OverworldMode } from '../sceneData';
@@ -16,8 +20,10 @@ import { buildAmbientRoomLightingBounds } from './lighting';
 import type { LoadedFullRoom } from './worldStreaming';
 
 export interface OverworldRoomAtmosphereHost<TObject = unknown, TEdgeWall = unknown> {
+  scene?: Phaser.Scene;
   getMode(): OverworldMode;
   getPlayer(): Phaser.GameObjects.GameObject | null;
+  getPlayerSprite?(): Phaser.GameObjects.Sprite | null;
   getPlayerBody(): Phaser.Physics.Arcade.Body | null;
   getPlayerHeight(): number;
   getCurrentRoomCoordinates(): RoomCoordinates;
@@ -30,6 +36,7 @@ export interface OverworldRoomAtmosphereHost<TObject = unknown, TEdgeWall = unkn
   getLightingController(): RoomLightingController;
   getWeatherController(): RoomWeatherController;
   isPlayerInWater?(): boolean;
+  consumeSpatialVibeSnapshot?(roomId: string): TetherVibeSpatialSnapshot | null;
   getCurrentGoalRun?(): GoalRunState | null;
   getGameplayNowMs?(): number;
 }
@@ -49,8 +56,14 @@ function isGoalRunUrgent(run: GoalRunState | null): boolean {
 
 export class OverworldRoomAtmosphereController<TObject = LoadedRoomObject, TEdgeWall = unknown> {
   private readonly musicReactive = new OverworldMusicReactiveController();
+  private readonly tetherVibe: LazyTetherVibeController<TObject, TEdgeWall> | null;
 
-  constructor(private readonly host: OverworldRoomAtmosphereHost<TObject, TEdgeWall>) {}
+  constructor(private readonly host: OverworldRoomAtmosphereHost<TObject, TEdgeWall>) {
+    this.tetherVibe = host.scene ? new LazyTetherVibeController<TObject, TEdgeWall>(host.scene) : null;
+    host.scene?.events?.once?.('destroy', () => {
+      this.tetherVibe?.destroy();
+    });
+  }
 
   nextCollectPlaybackRate(nowMs: number): number {
     return this.musicReactive.nextCollectPlaybackRate(nowMs);
@@ -66,6 +79,7 @@ export class OverworldRoomAtmosphereController<TObject = LoadedRoomObject, TEdge
 
   reset(): void {
     this.musicReactive.reset();
+    this.tetherVibe?.reset();
   }
 
   updateRoomLighting(): void {
@@ -84,9 +98,31 @@ export class OverworldRoomAtmosphereController<TObject = LoadedRoomObject, TEdge
       currentRoomObjects: (currentLoadedRoom?.liveObjects as readonly LoadedRoomObject[] | undefined) ?? null,
     });
     const beatPulse = beatState.active ? beatState.beatPulse : 0;
+    const inWater = inPlayMode && this.host.isPlayerInWater?.() === true;
+    const roomOrigin = currentRoom ? this.host.getRoomOrigin(currentRoom.coordinates) : null;
+    const hasNativeDarkLighting = Boolean(
+      currentRoom && roomLightingUsesDynamicOverlay(currentRoom.lighting),
+    );
+
+    this.tetherVibe?.syncFrame({
+      inPlayMode,
+      room: currentRoom,
+      loadedRoom: currentLoadedRoom,
+      roomOrigin,
+      playerBody,
+      playerSprite: this.host.getPlayerSprite?.() ?? null,
+      inWater,
+      hasNativeDarkLighting,
+      staticLightingEmitters: currentLoadedRoom?.staticLighting.emitters ?? [],
+      beatPulse,
+      nowMs: this.host.getGameplayNowMs?.() ?? 0,
+      spatialSnapshot: currentRoom
+        ? (this.host.consumeSpatialVibeSnapshot?.(currentRoom.id) ?? null)
+        : null,
+    });
 
     // Most rooms have no dynamic lighting: skip building emitters and ambient bounds every frame (F012).
-    if (!currentRoom || !playerBody || !roomLightingUsesDynamicOverlay(currentRoom.lighting)) {
+    if (!currentRoom || !playerBody || !hasNativeDarkLighting || !roomOrigin) {
       this.host.getLightingController().sync({
         roomId: currentRoom?.id ?? null,
         bounds: null,
@@ -97,7 +133,6 @@ export class OverworldRoomAtmosphereController<TObject = LoadedRoomObject, TEdge
       return;
     }
 
-    const roomOrigin = this.host.getRoomOrigin(currentRoom.coordinates);
     const playerHeight = this.host.getPlayerHeight();
     const playerRevealRadiusPx = resolvePlayerAuraDarkAuraDiameter(currentRoom.lighting.radius) * 0.5;
     const ghostEmitters: RoomLightingEmitter[] = Array.from(

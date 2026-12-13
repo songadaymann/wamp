@@ -153,7 +153,7 @@ export class WavyPortalWindowRenderer {
     ctx.save();
     ctx.clip();
 
-    ctx.fillStyle = '#0c1322';
+    ctx.fillStyle = '#050914';
     ctx.fillRect(
       centerX - radius * 1.25,
       centerY - radius * 1.25,
@@ -205,18 +205,18 @@ export class WavyPortalWindowRenderer {
     ctx.fillRect(centerX - radius * 1.15, centerY - radius * 1.15, radius * 2.3, radius * 2.3);
     ctx.restore();
 
-    // 2. Multi-pass electric glowing wavy perimeter.
+    // 2. Multi-pass electric glowing wavy perimeter + subtle chromatic fringe & orbiting sparks.
     ctx.save();
     this.traceWavyPortalPath(ctx, entry, input.timeSec);
     ctx.lineJoin = 'round';
 
     ctx.strokeStyle = palette.outer;
-    ctx.globalAlpha = 0.28;
-    ctx.lineWidth = 10;
+    ctx.globalAlpha = 0.34;
+    ctx.lineWidth = 11;
     ctx.stroke();
 
     ctx.strokeStyle = palette.mid;
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = 0.88;
     ctx.lineWidth = 4;
     ctx.stroke();
 
@@ -224,6 +224,29 @@ export class WavyPortalWindowRenderer {
     ctx.globalAlpha = 0.98;
     ctx.lineWidth = 1.6;
     ctx.stroke();
+
+    // Subtle RGB chromatic halo + orbiting micro-sparks around active wavy rifts.
+    if (entry.bloom > 0.25) {
+      const chromaAlpha = Math.min(0.45, (entry.bloom - 0.25) * 0.55);
+      ctx.globalAlpha = chromaAlpha;
+      ctx.strokeStyle = entry.color === 'blue' ? '#ff46be' : '#38f6ff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(centerX - 1.5, centerY, radius * 1.04, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const sparkCount = 6;
+    const seed = entry.color === 'blue' ? 0 : 1.9;
+    for (let i = 0; i < sparkCount; i += 1) {
+      const theta = input.timeSec * (entry.color === 'blue' ? 1.8 : -1.8) + (i / sparkCount) * Math.PI * 2 + seed;
+      const orbitR = radius * (1.06 + 0.1 * Math.sin(input.timeSec * 4.5 + i * 2.1));
+      const sx = centerX + Math.cos(theta) * orbitR;
+      const sy = centerY + Math.sin(theta) * orbitR;
+      ctx.fillStyle = i % 2 === 0 ? palette.core : palette.mid;
+      ctx.globalAlpha = 0.48 + 0.45 * Math.sin(input.timeSec * 7 + i * 1.7);
+      ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
+    }
     ctx.restore();
 
     // 3. Small directional chevron tick at the mouth center so exit direction reads instantly.

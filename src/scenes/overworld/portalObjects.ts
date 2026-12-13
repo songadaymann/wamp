@@ -5,6 +5,7 @@ import {
   type PortalObjectId,
 } from '../../config';
 import type { RoomCoordinates } from '../../persistence/roomModel';
+import type { TetherVibeSpatialSnapshot } from '../../visuals/tetherVibeLoader';
 import type { LoadedFullRoom } from './worldStreaming';
 import type { LoadedRoomObject } from './liveObjects';
 import type { LazySpatialPortalFluidController } from './spatialPortalFluidLoader';
@@ -93,6 +94,10 @@ export class OverworldPortalObjectController<TEdgeWall = unknown> {
 
   isBodyInDynamicWater(body: Phaser.Physics.Arcade.Body): boolean {
     return this.host.spatialPortalFluid?.isBodyInDynamicWater(body) ?? false;
+  }
+
+  consumeSpatialVibeSnapshot(roomId: string): TetherVibeSpatialSnapshot | null {
+    return this.host.spatialPortalFluid?.consumeTetherVibeSnapshot(roomId) ?? null;
   }
 
   update(): void {

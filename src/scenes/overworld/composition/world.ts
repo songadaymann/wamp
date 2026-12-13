@@ -103,17 +103,19 @@ export function createWeatherController(host: Pick<OverworldCompositionPorts, 's
 
 export function createRoomAtmosphereController(
   host: Pick<OverworldCompositionPorts,
-    | 'scene' | 'mode' | 'player' | 'playerBody' | 'PLAYER_HEIGHT'
+    | 'scene' | 'mode' | 'player' | 'playerSprite' | 'playerBody' | 'PLAYER_HEIGHT'
     | 'currentRoomCoordinates' | 'getRoomSnapshotViewForCoordinates'
     | 'loadedFullRoomsById' | 'getRoomOrigin' | 'getCellStateAt'
     | 'presenceController' | 'pvpInstanceRenderer'
     | 'lightingController' | 'weatherController'
-    | 'specialTilesController' | 'currentGoalRun'
+    | 'specialTilesController' | 'portalObjectController' | 'currentGoalRun'
   >,
 ): OverworldRoomAtmosphereController<LoadedRoomObject, RoomEdgeWall> {
   return new OverworldRoomAtmosphereController({
+    scene: host.scene,
     getMode: () => host.mode,
     getPlayer: () => host.player,
+    getPlayerSprite: () => host.playerSprite,
     getPlayerBody: () => host.playerBody,
     getPlayerHeight: () => host.PLAYER_HEIGHT,
     getCurrentRoomCoordinates: () => host.currentRoomCoordinates,
@@ -126,6 +128,7 @@ export function createRoomAtmosphereController(
     getLightingController: () => host.lightingController,
     getWeatherController: () => host.weatherController,
     isPlayerInWater: () => host.specialTilesController?.getPlayerEnvironment().inWater ?? false,
+    consumeSpatialVibeSnapshot: (roomId) => host.portalObjectController?.consumeSpatialVibeSnapshot(roomId) ?? null,
     getCurrentGoalRun: () => host.currentGoalRun,
     getGameplayNowMs: () => gameplayNow(host.scene),
   });
