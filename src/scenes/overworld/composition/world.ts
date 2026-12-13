@@ -25,6 +25,7 @@ import { gameplayNow } from '../gameplayClock';
 import type { LoadedRoomObject } from '../liveObjects';
 import { OverworldLiveObjectController } from '../liveObjects';
 import { createPortalTargetRoomPreparationAdapter, OverworldPortalObjectController } from '../portalObjects';
+import { LazySpatialPortalFluidController } from '../spatialPortalFluidLoader';
 import { OverworldRoomAtmosphereController } from '../roomAtmosphere';
 import { OverworldRoomAudioController } from '../roomAudio';
 import { OverworldRoomMusicPlaybackController } from '../roomMusicPlaybackController';
@@ -354,14 +355,30 @@ export function createSignController(host: Pick<OverworldCompositionPorts, 'mode
 export function createPortalObjectController(
   host: Pick<OverworldCompositionPorts,
     | 'worldStreamingController' | 'mode' | 'scene'
-    | 'playerBody' | 'getCollisionReadyLoadedFullRooms' | 'getCollisionReadyLoadedFullRoomById'
+    | 'playerSprite' | 'playerBody' | 'getCollisionReadyLoadedFullRooms' | 'getCollisionReadyLoadedFullRoomById'
     | 'roomTransitionController' | 'teleportPlayerToPortalObject' | 'liveObjectController'
+    | 'getRoomOrigin' | 'externalLaunchGraceUntil' | 'sessionResetController' | 'showTransientStatus'
   >,
 ): OverworldPortalObjectController<RoomEdgeWall> {
   const portalTargetRoomPreparation = createPortalTargetRoomPreparationAdapter({
     resolveRoomCoordinates: parseRoomId,
     preparePortalTargetRoomForTransition: (coordinates) => host.worldStreamingController.preparePortalTargetRoomForTransition(coordinates),
     clearPortalTargetRoomPreparation: (roomId) => host.worldStreamingController.clearPortalTargetRoomPreparation(roomId),
+  });
+  const spatialPortalFluid = new LazySpatialPortalFluidController<RoomEdgeWall>({
+    scene: host.scene,
+    getMode: () => host.mode,
+    getCurrentTime: () => gameplayNow(host.scene),
+    getPlayerBody: () => host.playerBody,
+    getPlayerSprite: () => host.playerSprite,
+    getLoadedFullRooms: () => host.getCollisionReadyLoadedFullRooms(),
+    getRoomOrigin: (coordinates) => host.getRoomOrigin(coordinates),
+    teleportPlayerTo: (x, y, velocity) => host.teleportPlayerToPortalObject(x, y, velocity),
+    grantExternalLaunchGrace: (durationMs) => {
+      host.externalLaunchGraceUntil = Math.max(host.externalLaunchGraceUntil, gameplayNow(host.scene) + durationMs);
+    },
+    handlePlayerDeath: (reason) => host.sessionResetController.handlePlayerDeath(reason),
+    showTransientStatus: (message) => host.showTransientStatus(message),
   });
   return new OverworldPortalObjectController({
     getMode: () => host.mode,
@@ -381,13 +398,15 @@ export function createPortalObjectController(
     playPortalFx: () => {
       playSfx('warp');
     },
+    spatialPortalFluid,
   });
 }
 
 export function createSpecialTilesController(
   host: Pick<OverworldCompositionPorts,
     | 'scene' | 'mode' | 'playerBody'
-    | 'liveObjectController' | 'getCollisionReadyLoadedFullRooms' | 'getCollisionReadyLoadedFullRoomById'
+    | 'liveObjectController' | 'portalObjectController'
+    | 'getCollisionReadyLoadedFullRooms' | 'getCollisionReadyLoadedFullRoomById'
     | 'getRoomCoordinatesForPoint' | 'getRoomOrigin' | 'externalLaunchGraceUntil'
     | 'movementController' | 'sessionResetController' | 'fxController'
     | 'roomAudioController'
@@ -397,7 +416,11 @@ export function createSpecialTilesController(
     getMode: () => host.mode,
     getCurrentTime: () => gameplayNow(host.scene),
     getPlayerBody: () => host.playerBody,
-    isBodyInSwimmableWater: (body) => host.liveObjectController.isBodyInSwimmableWater(body),
+    isBodyInSwimmableWater: (body) =>
+      host.liveObjectController.isBodyInSwimmableWater(body) ||
+      host.portalObjectController.isBodyInDynamicWater(body),
+    isPortalWallTileCarved: (worldX, worldY) =>
+      host.portalObjectController.isPortalWallTileCarved(worldX, worldY),
     getLoadedFullRooms: () => host.getCollisionReadyLoadedFullRooms(),
     getLoadedFullRoomById: (roomId) => host.getCollisionReadyLoadedFullRoomById(roomId),
     getRoomCoordinatesForPoint: (x, y) => host.getRoomCoordinatesForPoint(x, y),

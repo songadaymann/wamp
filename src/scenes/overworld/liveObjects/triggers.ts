@@ -1,9 +1,21 @@
 import Phaser from 'phaser';
-import { isPushableObjectConfig } from '../../../config';
+import { FLUID_SENSOR_OBJECT_ID, isPushableObjectConfig } from '../../../config';
 import { isRollingBallObjectId, ROLLING_BALL_RADIUS, rollingBallActivatesPressurePlate } from '../../../config/rollingBall';
 import { SWORDSMAN_AI_OBJECT_ID } from '../../../enemies/swordsmanAi';
 import type { LoadedFullRoom } from '../worldStreaming';
 import type { LoadedRoomObject } from './model';
+
+export type FluidSensorProbe = (roomId: string, worldX: number, worldY: number) => boolean;
+
+let activeFluidSensorProbe: FluidSensorProbe | null = null;
+
+export function setActiveFluidSensorProbe(probe: FluidSensorProbe | null): void {
+  activeFluidSensorProbe = probe;
+}
+
+export function isFluidSensorTriggeredAt(roomId: string, worldX: number, worldY: number): boolean {
+  return activeFluidSensorProbe ? activeFluidSensorProbe(roomId, worldX, worldY) : false;
+}
 
 export interface PressurePlateScanIndex<TEdgeWall = unknown> {
   triggers: Array<{
@@ -91,7 +103,7 @@ export function buildPressurePlateScanIndex<TEdgeWall>(
         continue;
       }
 
-      if (liveObject.config.id === 'floor_trigger') {
+      if (liveObject.config.id === 'floor_trigger' || liveObject.config.id === FLUID_SENSOR_OBJECT_ID) {
         index.triggers.push({ loadedRoom, liveObject });
       }
       if (isPressureControlledObject(liveObject)) {

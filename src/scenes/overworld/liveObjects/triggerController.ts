@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { coopPlateActorTouches, type CoopPlateActor } from '../../../placedObjects/coopPressurePlates';
 import {
+  FLUID_SENSOR_OBJECT_ID,
   getBlockSwitchRuntimeTextureKey,
   getObjectById,
   getObjectDefaultFrame,
@@ -29,6 +30,7 @@ import {
   getPressurePressActorBounds,
   getLinkedTargetKey,
   getPressurePlateBounds,
+  isFluidSensorTriggeredAt,
   isPressureControlledObject,
 } from './triggers';
 
@@ -171,7 +173,10 @@ export class LiveObjectTriggerController<TEdgeWall = unknown> {
     loadedRoom: LoadedFullRoom<LoadedRoomObject, TEdgeWall>
   ): void {
     for (const liveObject of loadedRoom.liveObjects) {
-      if (liveObject.config.id !== 'floor_trigger') {
+      if (
+        liveObject.config.id !== 'floor_trigger' &&
+        liveObject.config.id !== FLUID_SENSOR_OBJECT_ID
+      ) {
         continue;
       }
 
@@ -220,7 +225,10 @@ export class LiveObjectTriggerController<TEdgeWall = unknown> {
       ? this.options.getCoopPlateActors?.() ?? [] : [];
 
     for (const { loadedRoom, liveObject } of pressureIndex.triggers) {
-      if (liveObject.config.id !== 'floor_trigger' || !liveObject.sprite.active) {
+      if (
+        (liveObject.config.id !== 'floor_trigger' && liveObject.config.id !== FLUID_SENSOR_OBJECT_ID) ||
+        !liveObject.sprite.active
+      ) {
         continue;
       }
 
@@ -242,10 +250,17 @@ export class LiveObjectTriggerController<TEdgeWall = unknown> {
       }
 
       const wasPressed = liveObject.runtime.pressureActive;
-      const coopBounds = liveObject.coopPlate === true ? getPressurePlateBounds(liveObject) : null;
-      const pressed = this.isPressurePlatePressed(liveObject, pressureIndex.pressCandidates)
-        || (coopBounds !== null && coopActors.some(actor =>
-          coopPlateActorTouches(actor, loadedRoom.room.id, coopBounds)));
+      const pressed =
+        liveObject.config.id === FLUID_SENSOR_OBJECT_ID
+          ? isFluidSensorTriggeredAt(loadedRoom.room.id, liveObject.sprite.x, liveObject.sprite.y)
+          : (() => {
+              const coopBounds = liveObject.coopPlate === true ? getPressurePlateBounds(liveObject) : null;
+              return (
+                this.isPressurePlatePressed(liveObject, pressureIndex.pressCandidates) ||
+                (coopBounds !== null &&
+                  coopActors.some((actor) => coopPlateActorTouches(actor, loadedRoom.room.id, coopBounds)))
+              );
+            })();
       liveObject.runtime.pressureActive = pressed;
       if (liveObject.config.frameCount > 1) {
         liveObject.sprite.setFrame(pressed ? 1 : 0);

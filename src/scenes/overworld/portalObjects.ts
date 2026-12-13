@@ -7,6 +7,7 @@ import {
 import type { RoomCoordinates } from '../../persistence/roomModel';
 import type { LoadedFullRoom } from './worldStreaming';
 import type { LoadedRoomObject } from './liveObjects';
+import type { LazySpatialPortalFluidController } from './spatialPortalFluidLoader';
 
 const PORTAL_TELEPORT_COOLDOWN_MS = 220;
 
@@ -43,6 +44,7 @@ interface OverworldPortalObjectControllerHost<TEdgeWall> {
     y: number,
     roomCoordinates: RoomCoordinates,
   ) => void;
+  spatialPortalFluid?: LazySpatialPortalFluidController<TEdgeWall> | null;
 }
 
 interface PortalTargetRoomPreparationAdapterOptions {
@@ -85,7 +87,16 @@ export class OverworldPortalObjectController<TEdgeWall = unknown> {
     private readonly host: OverworldPortalObjectControllerHost<TEdgeWall>,
   ) {}
 
+  isPortalWallTileCarved(worldX: number, worldY: number): boolean {
+    return this.host.spatialPortalFluid?.isPortalWallTileCarved(worldX, worldY) ?? false;
+  }
+
+  isBodyInDynamicWater(body: Phaser.Physics.Arcade.Body): boolean {
+    return this.host.spatialPortalFluid?.isBodyInDynamicWater(body) ?? false;
+  }
+
   update(): void {
+    this.host.spatialPortalFluid?.update();
     if (this.host.getMode() !== 'play') {
       this.suppressedPortalObjectKey = null;
       this.clearPreparedPortalTarget();
@@ -96,6 +107,7 @@ export class OverworldPortalObjectController<TEdgeWall = unknown> {
   }
 
   handleFullRoomDestroyed(roomId: string): void {
+    this.host.spatialPortalFluid?.handleFullRoomDestroyed(roomId);
     if (this.suppressedPortalObjectKey?.startsWith(`${roomId}:`)) {
       this.suppressedPortalObjectKey = null;
     }
@@ -105,16 +117,19 @@ export class OverworldPortalObjectController<TEdgeWall = unknown> {
   }
 
   resetAll(): void {
+    this.host.spatialPortalFluid?.resetAll();
     this.portalCooldownUntil = 0;
     this.suppressedPortalObjectKey = null;
     this.clearPreparedPortalTarget();
   }
 
   destroy(): void {
+    this.host.spatialPortalFluid?.destroy();
     this.resetAll();
   }
 
   resetForRoom(loadedRoom: LoadedFullRoom<LoadedRoomObject, TEdgeWall>): void {
+    this.host.spatialPortalFluid?.resetForRoom(loadedRoom);
     if (this.suppressedPortalObjectKey?.startsWith(`${loadedRoom.room.id}:`)) {
       this.suppressedPortalObjectKey = null;
     }

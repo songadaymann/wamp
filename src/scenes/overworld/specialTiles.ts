@@ -76,6 +76,7 @@ interface OverworldSpecialTilesControllerHost<TLiveObject, TEdgeWall> {
   getCurrentTime: () => number;
   getPlayerBody: () => Phaser.Physics.Arcade.Body | null;
   isBodyInSwimmableWater?: (body: Phaser.Physics.Arcade.Body) => boolean;
+  isPortalWallTileCarved?: (worldX: number, worldY: number) => boolean;
   getLoadedFullRooms: () => Iterable<LoadedFullRoom<TLiveObject, TEdgeWall>>;
   getLoadedFullRoomById: (roomId: string) => LoadedFullRoom<TLiveObject, TEdgeWall> | null;
   getRoomCoordinatesForPoint: (x: number, y: number) => RoomCoordinates;
@@ -344,6 +345,9 @@ export class OverworldSpecialTilesController<TLiveObject = unknown, TEdgeWall = 
 
   shouldCollidePlayerWithTerrainTile(tile: Phaser.Tilemaps.Tile): boolean {
     const gid = tile.index;
+    if (isSpecialTileKindGid(gid, 'portalWall')) {
+      return !(this.host.isPortalWallTileCarved?.(tile.getCenterX(), tile.getCenterY()) ?? false);
+    }
     if (!isSpecialTileKindGid(gid, 'oneWayPlatform')) {
       return true;
     }

@@ -22,7 +22,10 @@ import { brotliCompressSync, constants } from 'node:zlib';
 // 2026-12-11: 649.5 KB after replacing tonal in music/key (F315) and deferring
 // roomMetadataRender (F326), Sword Hunter/Police AI (F325), and wallet recovery /
 // owner collection reminders (F328). Budget ratchets to 660 KB.
-const BUDGET_KB = Number(process.env.WAMP_BOOT_JS_BUDGET_KB ?? 660);
+// 2026-12-12: 660.7 KB after adding Portal Wall + Dynamic Fluid special tiles,
+// Portal Gun / Fluid Sensor / Phase Fizzler catalog entries, and lazy spatialPortalFluidLoader
+// (35 KB portal/SPH-fluid runtime deferred). Budget set to 662 KB.
+const BUDGET_KB = Number(process.env.WAMP_BOOT_JS_BUDGET_KB ?? 662);
 const report = JSON.parse(readFileSync(resolve('output/build/boot-bundle.json'), 'utf8'));
 const rows = report.files.map((file) => {
   const bytes = readFileSync(resolve('dist', file));
@@ -57,7 +60,8 @@ for (const name of deferredControllers) {
 const deferredTools = [/^src\/debug\//, /^src\/main\/resourceDebug\.ts$/, /^src\/bugReports\/(reporter|sender)\./,
   /^src\/analytics\/replay\/player\.ts$/, /^src\/mint\/roomMetadataRender\.ts$/,
   /^src\/mint\/roomWalletRecovery(Lifecycle|Runtime)\.ts$/, /^src\/ui\/setup\/ownerCollectionReminder\.ts$/,
-  /^src\/scenes\/overworld\/liveObjects\/swordsmanController\.ts$/];
+  /^src\/scenes\/overworld\/liveObjects\/swordsmanController\.ts$/,
+  /^src\/scenes\/overworld\/spatialPortalFluidController\.ts$/];
 for (const module of bootModules) {
   if (deferredTools.some(pattern => pattern.test(module))) throw new Error(`${module} has returned to the startup bundle.`);
 }

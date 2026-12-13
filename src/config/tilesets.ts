@@ -378,7 +378,11 @@ export type SpecialTileKind =
   | 'water'
   | 'windLeft'
   | 'windRight'
-  | 'crumbling';
+  | 'crumbling'
+  | 'portalWall'
+  | 'dynamicWater'
+  | 'dynamicAcid'
+  | 'dynamicLava';
 
 export const SPECIAL_TILE_LOCAL_INDICES = {
   breakableBrick: 0,
@@ -399,6 +403,10 @@ export const SPECIAL_TILE_LOCAL_INDICES = {
   windRight: 15,
   // Slots 16 and 17 contain the existing Portal A/B artwork.
   crumbling: 18,
+  portalWall: 19,
+  dynamicWater: 20,
+  dynamicAcid: 21,
+  dynamicLava: 22,
 } as const satisfies Record<SpecialTileKind, number>;
 
 export const SPECIAL_TILE_BREAKABLE_BRICK_LOCAL_INDEX =
@@ -429,7 +437,11 @@ const SPECIAL_TILE_NO_COLLISION_INDICES = [
   SPECIAL_TILE_LOCAL_INDICES.windLeft,
   SPECIAL_TILE_LOCAL_INDICES.windRight,
   ...Array.from({ length: SPECIAL_TILE_COUNT - 16 }, (_, index) => index + 16)
-    .filter((index) => index !== SPECIAL_TILE_LOCAL_INDICES.crumbling),
+    .filter(
+      (index) =>
+        index !== SPECIAL_TILE_LOCAL_INDICES.crumbling &&
+        index !== SPECIAL_TILE_LOCAL_INDICES.portalWall,
+    ),
 ];
 
 function createSpecialTileEditorMetadata(): Partial<Record<number, EditorTileMetadata>> {
@@ -527,6 +539,26 @@ function createSpecialTileEditorMetadata(): Partial<Record<number, EditorTileMet
   metadata[SPECIAL_TILE_LOCAL_INDICES.crumbling] = {
     label: 'Crumbling Block',
     description: 'Shakes when stepped on, crumbles after a moment, and returns after two seconds.',
+    enabled: true,
+  };
+  metadata[SPECIAL_TILE_LOCAL_INDICES.portalWall] = {
+    label: 'Portal Wall',
+    description: 'Solid glowing wall that accepts Blue and Orange portals.',
+    enabled: true,
+  };
+  metadata[SPECIAL_TILE_LOCAL_INDICES.dynamicWater] = {
+    label: 'Dynamic Water',
+    description: 'Splashing, swimmable water that pours through portals and floats crates.',
+    enabled: true,
+  };
+  metadata[SPECIAL_TILE_LOCAL_INDICES.dynamicAcid] = {
+    label: 'Dynamic Acid',
+    description: 'Flowing acid that pours through portals and dissolves players and enemies.',
+    enabled: true,
+  };
+  metadata[SPECIAL_TILE_LOCAL_INDICES.dynamicLava] = {
+    label: 'Dynamic Lava',
+    description: 'Flowing lava that pours through portals and burns players and enemies.',
     enabled: true,
   };
 

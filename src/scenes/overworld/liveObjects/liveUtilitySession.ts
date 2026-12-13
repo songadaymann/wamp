@@ -107,8 +107,15 @@ export function presentUtilityObject(
   }
 }
 
+const sharedBallStates = new WeakMap<LoadedRoomObject, BallSimState>();
+
+/** Exposes live rolling ball sim state for spatial portals & fluid buoyancy. */
+export function getRollingBallSimState(liveObject: LoadedRoomObject): BallSimState | null {
+  return sharedBallStates.get(liveObject) ?? null;
+}
+
 export class LiveUtilitySession<TEdgeWall> {
-  private readonly ballStates = new WeakMap<LoadedRoomObject, BallSimState>();
+  private readonly ballStates = sharedBallStates;
   private playerOnTriangle = false;
   private readonly playerSlopeSlide = { active: false };
   private readonly crouchSlideSpeed = { current: 0 };

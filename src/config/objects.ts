@@ -160,6 +160,9 @@ export const MOVING_PLATFORM_OBJECT_ID = 'moving_platform';
 export const MOVING_PLATFORM_ENDPOINT_OBJECT_ID = 'moving_platform_endpoint';
 export const PORTAL_A_OBJECT_ID = 'portal_a' as const;
 export const PORTAL_B_OBJECT_ID = 'portal_b' as const;
+export const PORTAL_GUN_OBJECT_ID = 'portal_gun' as const;
+export const FLUID_SENSOR_OBJECT_ID = 'fluid_sensor' as const;
+export const PHASE_FIZZLER_OBJECT_ID = 'phase_fizzler' as const;
 export const PORTAL_OBJECT_IDS = [
   PORTAL_A_OBJECT_ID,
   PORTAL_B_OBJECT_ID,
@@ -360,6 +363,9 @@ export const GAME_OBJECTS: GameObjectConfig[] = [
   { id: MOVING_PLATFORM_ENDPOINT_OBJECT_ID, name: 'Moving Platform Anchor', category: 'interactive', path: 'assets/objects/platform_anchor.png', frameWidth: 16, frameHeight: 16, frameCount: 1, fps: 0, bodyWidth: 0, bodyHeight: 0, behavior: 'static', description: 'Editor marker for linked moving platforms.' },
   { id: PORTAL_A_OBJECT_ID, name: 'Portal A', category: 'interactive', path: 'assets/tilesets/special.png?v=2026-06-09-portal-objects', frameWidth: 16, frameHeight: 16, frameCount: 18, fps: 0, defaultFrame: 16, bodyWidth: 16, bodyHeight: 16, behavior: 'static', collidesWithWorld: false, description: 'Teleport portal. Link it to a Portal B object.' },
   { id: PORTAL_B_OBJECT_ID, name: 'Portal B', category: 'interactive', path: 'assets/tilesets/special.png?v=2026-06-09-portal-objects', frameWidth: 16, frameHeight: 16, frameCount: 18, fps: 0, defaultFrame: 17, bodyWidth: 16, bodyHeight: 16, behavior: 'static', collidesWithWorld: false, description: 'Teleport portal. Link it to a Portal A object.' },
+  { id: PORTAL_GUN_OBJECT_ID, name: 'Portal Gun', category: 'interactive', path: 'assets/objects/portal-gun-v1.png', frameWidth: 16, frameHeight: 16, frameCount: 1, fps: 0, defaultFrame: 0, bodyWidth: 14, bodyHeight: 14, bodyOffsetX: 1, bodyOffsetY: 1, behavior: 'static', collidesWithWorld: false, description: 'Equips a Portal Gun for this room. Shoot glowing Portal Walls.' },
+  { id: FLUID_SENSOR_OBJECT_ID, name: 'Fluid Sensor', category: 'interactive', path: 'assets/objects/fluid-sensor-v1.png', frameWidth: 16, frameHeight: 16, frameCount: 2, fps: 0, defaultFrame: 0, bodyWidth: 0, bodyHeight: 0, behavior: 'static', description: 'Triggers a linked door, bridge, or cage when submerged in fluid.' },
+  { id: PHASE_FIZZLER_OBJECT_ID, name: 'Phase Fizzler', category: 'interactive', path: 'assets/objects/phase-fizzler-v1.png', frameWidth: 16, frameHeight: 48, frameCount: 2, fps: 6, defaultFrame: 0, bodyWidth: 10, bodyHeight: 48, bodyOffsetX: 3, bodyOffsetY: 0, behavior: 'animated', collidesWithWorld: false, description: 'Clears active portals on contact and blocks portal shots and fluids.' },
   { id: BLOCK_SWITCH_OBJECT_ID, name: 'Block Switch', category: 'platform', path: 'assets/objects/switch-block-blue-active.png', frameWidth: 16, frameHeight: 16, frameCount: 1, fps: 0, bodyWidth: 16, bodyHeight: 16, behavior: 'static', description: 'Hit this active-color block from below, or bump it with certain enemies/projectiles, to swap red and blue switch blocks in this room.' },
   { id: SWITCH_BLOCK_ON_OBJECT_ID, name: 'Blue Switch Block', category: 'platform', path: 'assets/objects/switch-block-blue.png', frameWidth: 16, frameHeight: 16, frameCount: 1, fps: 0, bodyWidth: 16, bodyHeight: 16, behavior: 'static', description: 'Blue platform block. Starts solid, then toggles with a Block Switch.' },
   { id: SWITCH_BLOCK_OFF_OBJECT_ID, name: 'Red Switch Block', category: 'platform', path: 'assets/objects/switch-block-red.png', frameWidth: 16, frameHeight: 16, frameCount: 1, fps: 0, bodyWidth: 16, bodyHeight: 16, behavior: 'static', description: 'Red platform block. Starts inactive, then toggles with a Block Switch.' },
@@ -812,6 +818,18 @@ export function isPressurePlateTriggerId(id: string): id is 'floor_trigger' {
   return id === 'floor_trigger';
 }
 
+function isFluidSensorObjectId(id: string): id is typeof FLUID_SENSOR_OBJECT_ID {
+  return id === FLUID_SENSOR_OBJECT_ID;
+}
+
+export function isPortalGunObjectId(id: string): id is typeof PORTAL_GUN_OBJECT_ID {
+  return id === PORTAL_GUN_OBJECT_ID;
+}
+
+export function isPhaseFizzlerObjectId(id: string): id is typeof PHASE_FIZZLER_OBJECT_ID {
+  return id === PHASE_FIZZLER_OBJECT_ID;
+}
+
 export function isBlockSwitchObjectId(id: string): id is typeof BLOCK_SWITCH_OBJECT_ID {
   return id === BLOCK_SWITCH_OBJECT_ID;
 }
@@ -831,7 +849,7 @@ export function getBlockSwitchRuntimeTextureKey(redActive: boolean): string {
 export function canPlacedObjectTriggerOtherObjects(
   placed: Pick<PlacedObject, 'id'> | null | undefined
 ): boolean {
-  return isPressurePlateTriggerId(placed?.id ?? '');
+  return isPressurePlateTriggerId(placed?.id ?? '') || isFluidSensorObjectId(placed?.id ?? '');
 }
 
 export function isMovingPlatformObjectId(id: string): id is typeof MOVING_PLATFORM_OBJECT_ID {
