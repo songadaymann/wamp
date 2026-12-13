@@ -96,11 +96,11 @@ export function collectLiveFluidObstacles(
     if (!liveObject.sprite.active || !liveObject.sprite.visible) continue;
     const id = liveObject.config.id;
 
-    // 1. Diagonal Triangle Ramps
+    // 1. Diagonal Triangle Ramps (convert world-space anchor into room-local coordinates)
     if (isTrianglePieceObjectId(id) && liveObject.triangle) {
       out.triangles.push({
-        anchorX: liveObject.triangle.anchorX,
-        anchorY: liveObject.triangle.anchorY,
+        anchorX: liveObject.triangle.anchorX - originX,
+        anchorY: liveObject.triangle.anchorY - originY,
         legX: liveObject.triangle.legX,
         legY: liveObject.triangle.legY,
       });

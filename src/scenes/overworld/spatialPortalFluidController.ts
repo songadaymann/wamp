@@ -511,7 +511,11 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
         cleanSnapshot.tileData.terrain[seed.ty][seed.tx] = -1;
       }
       playBackdropTextureKey = `__wamp_fluid_backdrop_${safeId}`;
-      buildRoomSnapshotTexture(this.host.scene, cleanSnapshot, playBackdropTextureKey, TILE_SIZE);
+      buildRoomSnapshotTexture(this.host.scene, cleanSnapshot, playBackdropTextureKey, TILE_SIZE, {
+        includeBackground: false,
+        includeObjects: false,
+        includedLayers: ['background', 'terrain'],
+      });
       playBackdropOverlay = this.host.scene.add
         .image(origin.x, origin.y, playBackdropTextureKey)
         .setOrigin(0, 0)

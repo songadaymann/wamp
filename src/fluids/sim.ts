@@ -1,4 +1,4 @@
-import { separationFromTriangle } from '../config/trianglePiece';
+import { triangleEdges } from '../config/trianglePiece';
 import {
   checkPortalCrossing,
   transformVelocityThroughPortal,
@@ -820,7 +820,7 @@ export class FluidSimulation {
         }
       }
 
-      // Resolve against diagonal triangle ramps so waterfalls cascade smoothly down slopes!
+      // Resolve against diagonal triangle ramps using full particle radius so waterfalls cascade cleanly!
       if (triangles && triangles.length > 0) {
         for (const tri of triangles) {
           const minX = Math.min(tri.anchorX, tri.anchorX + tri.legX) - PARTICLE_WALL_RADIUS;
@@ -829,19 +829,25 @@ export class FluidSimulation {
           const maxY = Math.max(tri.anchorY, tri.anchorY + tri.legY) + PARTICLE_WALL_RADIUS;
           if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
 
-          const sep = separationFromTriangle(tri.anchorX, tri.anchorY, tri.legX, tri.legY, p.x, p.y);
-          if (sep) {
-            const len = Math.hypot(sep.dx, sep.dy);
-            if (len > 1e-4) {
-              const nx = sep.dx / len;
-              const ny = sep.dy / len;
-              p.x += sep.dx + nx * (PARTICLE_WALL_RADIUS * 0.45);
-              p.y += sep.dy + ny * (PARTICLE_WALL_RADIUS * 0.45);
-              const vn = p.vx * nx + p.vy * ny;
-              if (vn < 0) {
-                p.vx -= 1.08 * vn * nx;
-                p.vy -= 1.08 * vn * ny;
-              }
+          let maxSigned = Number.NEGATIVE_INFINITY;
+          let bestNx = 0;
+          let bestNy = 0;
+          for (const edge of triangleEdges(tri.anchorX, tri.anchorY, tri.legX, tri.legY)) {
+            const signed = (p.x - edge.a.x) * edge.nx + (p.y - edge.a.y) * edge.ny;
+            if (signed > maxSigned) {
+              maxSigned = signed;
+              bestNx = edge.nx;
+              bestNy = edge.ny;
+            }
+          }
+          if (maxSigned < PARTICLE_WALL_RADIUS) {
+            const pen = PARTICLE_WALL_RADIUS - maxSigned;
+            p.x += bestNx * pen;
+            p.y += bestNy * pen;
+            const vn = p.vx * bestNx + p.vy * bestNy;
+            if (vn < 0) {
+              p.vx -= 1.08 * vn * bestNx;
+              p.vy -= 1.08 * vn * bestNy;
             }
           }
         }
