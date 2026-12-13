@@ -104,32 +104,37 @@ export class WavyPortalWindowRenderer {
     this.sprite.setVisible(visible);
   }
 
-  private traceWavyPortalPath(
+  private traceWavyPortalDomePath(
     ctx: CanvasRenderingContext2D,
     portal: SpatialPortal,
     timeSec: number,
-  ): { centerX: number; centerY: number; radius: number } {
+  ): { centerX: number; centerY: number; radius: number; inwardAngle: number } {
     const n = getNormalVector(portal.normal);
     const scale = Math.max(0.05, portal.openProgress);
-    // Idle carved pocket (~18px) blooms outward into a dramatic ~72px living circular rift!
-    const baseRadius = (18 + portal.bloom * 54) * scale;
-    // Slight inward recess when small; centers right over the portal mouth as it blooms wide.
-    const recess = (1 - portal.bloom) * 7;
-    const centerX = portal.worldX - n.x * recess;
-    const centerY = portal.worldY - n.y * recess;
+    // Idle carved pocket (~22px) blooms outward into a dramatic ~74px wavy dome behind the wall plane!
+    const baseRadius = (22 + portal.bloom * 52) * scale;
+    const centerX = portal.worldX;
+    const centerY = portal.worldY;
 
-    const segments = 48;
+    // Sweep 180 degrees strictly BEHIND the wall plane (centered on -normal)
+    // so the portal cuts cleanly into the wall/floor and never paints over open air in front!
+    const inwardAngle = Math.atan2(-n.y, -n.x);
+    const startAngle = inwardAngle - Math.PI * 0.5;
+    const segments = 36;
     const phaseSeed = portal.color === 'blue' ? 0 : 2.3;
-    const wobbleAmp = 0.062 + portal.bloom * 0.025;
+    const wobbleAmp = 0.068 + portal.bloom * 0.025;
 
     ctx.beginPath();
     for (let i = 0; i <= segments; i += 1) {
-      const theta = (i / segments) * Math.PI * 2;
+      const frac = i / segments;
+      const theta = startAngle + frac * Math.PI;
+      // Taper wobble slightly at the two wall-plane endpoints so the dome meets the wall flush.
+      const edgeTaper = Math.sin(frac * Math.PI);
       const harmonic =
         Math.sin(theta * 7 + timeSec * 4.4 + phaseSeed) * 0.55 +
         Math.sin(theta * 13 - timeSec * 6.1 + phaseSeed * 1.7) * 0.28 +
         Math.cos(theta * 4 + timeSec * 2.3 - phaseSeed) * 0.17;
-      const r = baseRadius * (1 + harmonic * wobbleAmp);
+      const r = baseRadius * (1 + harmonic * wobbleAmp * edgeTaper);
       const px = centerX + Math.cos(theta) * r;
       const py = centerY + Math.sin(theta) * r;
       if (i === 0) ctx.moveTo(px, py);
@@ -137,7 +142,42 @@ export class WavyPortalWindowRenderer {
     }
     ctx.closePath();
 
-    return { centerX, centerY, radius: baseRadius };
+    return { centerX, centerY, radius: baseRadius, inwardAngle };
+  }
+
+  private applyDestinationViewTransform(
+    ctx: CanvasRenderingContext2D,
+    entry: SpatialPortal,
+    exit: SpatialPortal,
+    radius: number,
+  ): void {
+    const nIn = getNormalVector(entry.normal);
+    const nOut = getNormalVector(exit.normal);
+    const isOpposite = nIn.x === -nOut.x && nIn.y === -nOut.y;
+
+    if (isOpposite) {
+      // Opposite-facing portals (e.g. left wall <-> right wall, floor <-> ceiling):
+      // Pure 1:1 translation aligns exit's open front air directly behind entry's carved wall!
+      ctx.translate(entry.worldX - exit.worldX, entry.worldY - exit.worldY);
+      return;
+    }
+
+    if (entry.normal === exit.normal && (entry.normal === 'left' || entry.normal === 'right')) {
+      // Same-side vertical walls (e.g. both facing right): mirror horizontally across the seam
+      // so looking into the wall shows the open air in front of the paired wall (like a mirror).
+      ctx.translate(entry.worldX, entry.worldY);
+      ctx.scale(-1, 1);
+      ctx.translate(-exit.worldX, -exit.worldY);
+      return;
+    }
+
+    // Same-side horizontal (floor<->floor) or perpendicular (floor<->wall) portals:
+    // Keep the destination room right-side-up and center the dome on the open air in front of exit!
+    const domeCenterX = entry.worldX - nIn.x * (radius * 0.52);
+    const domeCenterY = entry.worldY - nIn.y * (radius * 0.52);
+    const exitLookX = exit.worldX + nOut.x * (radius * 0.52);
+    const exitLookY = exit.worldY + nOut.y * (radius * 0.52);
+    ctx.translate(domeCenterX - exitLookX, domeCenterY - exitLookY);
   }
 
   private drawSinglePortalWindow(
@@ -147,9 +187,13 @@ export class WavyPortalWindowRenderer {
     input: PortalWindowRenderContext,
   ): void {
     const palette = PORTAL_COLORS[entry.color];
-    const { centerX, centerY, radius } = this.traceWavyPortalPath(ctx, entry, input.timeSec);
+    const { centerX, centerY, radius, inwardAngle } = this.traceWavyPortalDomePath(
+      ctx,
+      entry,
+      input.timeSec,
+    );
 
-    // 1. Clipped live destination view inside the wavy portal ring.
+    // 1. Clipped live destination view strictly inside the behind-wall wavy dome.
     ctx.save();
     ctx.clip();
 
@@ -162,9 +206,8 @@ export class WavyPortalWindowRenderer {
     );
 
     if (exit) {
-      // Keep the living window right-side-up (like Link Loop) so pixel art never flips upside-down.
       ctx.save();
-      ctx.translate(entry.worldX - exit.worldX, entry.worldY - exit.worldY);
+      this.applyDestinationViewTransform(ctx, entry, exit, radius);
 
       ctx.drawImage(input.roomBackdropCanvas, 0, 0, this.roomWidthPx, this.roomHeightPx);
       if (input.fluidCanvas) {
@@ -205,9 +248,9 @@ export class WavyPortalWindowRenderer {
     ctx.fillRect(centerX - radius * 1.15, centerY - radius * 1.15, radius * 2.3, radius * 2.3);
     ctx.restore();
 
-    // 2. Multi-pass electric glowing wavy perimeter + subtle chromatic fringe & orbiting sparks.
+    // 2. Multi-pass electric glowing wavy perimeter + orbiting micro-sparks along the dome arc.
     ctx.save();
-    this.traceWavyPortalPath(ctx, entry, input.timeSec);
+    this.traceWavyPortalDomePath(ctx, entry, input.timeSec);
     ctx.lineJoin = 'round';
 
     ctx.strokeStyle = palette.outer;
@@ -225,43 +268,45 @@ export class WavyPortalWindowRenderer {
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Subtle RGB chromatic halo + orbiting micro-sparks around active wavy rifts.
+    // Subtle RGB chromatic halo + orbiting micro-sparks hugging the behind-wall dome arc.
+    const startAngle = inwardAngle - Math.PI * 0.5;
     if (entry.bloom > 0.25) {
       const chromaAlpha = Math.min(0.45, (entry.bloom - 0.25) * 0.55);
       ctx.globalAlpha = chromaAlpha;
       ctx.strokeStyle = entry.color === 'blue' ? '#ff46be' : '#38f6ff';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(centerX - 1.5, centerY, radius * 1.04, 0, Math.PI * 2);
+      ctx.arc(centerX, centerY, radius * 1.04, startAngle, startAngle + Math.PI);
       ctx.stroke();
     }
 
-    const sparkCount = 6;
+    const sparkCount = 5;
     const seed = entry.color === 'blue' ? 0 : 1.9;
     for (let i = 0; i < sparkCount; i += 1) {
-      const theta = input.timeSec * (entry.color === 'blue' ? 1.8 : -1.8) + (i / sparkCount) * Math.PI * 2 + seed;
-      const orbitR = radius * (1.06 + 0.1 * Math.sin(input.timeSec * 4.5 + i * 2.1));
+      const u = (input.timeSec * 0.32 + i / sparkCount + seed * 0.17) % 1;
+      const theta = startAngle + u * Math.PI;
+      const orbitR = radius * (1.06 + 0.08 * Math.sin(input.timeSec * 4.5 + i * 2.1));
       const sx = centerX + Math.cos(theta) * orbitR;
       const sy = centerY + Math.sin(theta) * orbitR;
       ctx.fillStyle = i % 2 === 0 ? palette.core : palette.mid;
-      ctx.globalAlpha = 0.48 + 0.45 * Math.sin(input.timeSec * 7 + i * 1.7);
+      ctx.globalAlpha = (0.45 + 0.45 * Math.sin(input.timeSec * 7 + i * 1.7)) * Math.sin(u * Math.PI);
       ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
     }
     ctx.restore();
 
-    // 3. Small directional chevron tick at the mouth center so exit direction reads instantly.
+    // 3. Crisp glowing doorway threshold along the carved mouth so the passable opening reads clearly.
     const n = getNormalVector(entry.normal);
+    const halfMouth = entry.mouthLengthPx * 0.5;
+    const tx = -n.y;
+    const ty = n.x;
     ctx.save();
-    ctx.translate(entry.worldX + n.x * 5, entry.worldY + n.y * 5);
-    ctx.rotate(Math.atan2(n.y, n.x));
-    ctx.fillStyle = palette.core;
-    ctx.globalAlpha = 0.7;
+    ctx.strokeStyle = palette.core;
+    ctx.globalAlpha = 0.88;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(4, 0);
-    ctx.lineTo(-2, -3);
-    ctx.lineTo(-2, 3);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(entry.worldX - tx * halfMouth, entry.worldY - ty * halfMouth);
+    ctx.lineTo(entry.worldX + tx * halfMouth, entry.worldY + ty * halfMouth);
+    ctx.stroke();
     ctx.restore();
   }
 

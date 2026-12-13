@@ -1,11 +1,15 @@
 import Phaser from 'phaser';
 import {
+  BOYGAME_TILESET_KEY,
+  decodeTileDataValue,
   ROOM_HEIGHT,
   ROOM_PX_HEIGHT,
   ROOM_PX_WIDTH,
   ROOM_WIDTH,
+  TILESETS,
   TILE_SIZE,
 } from '../config';
+import { parseCustomBackground, parseSolidColorBackgroundColor } from '../backgrounds/model';
 import { resolveBiomeDarkTint } from '../lighting/biomeTint';
 import { getDevicePerformanceMode } from '../performance/devicePerformanceMode';
 import type { RoomSnapshot, RoomSnapshotView } from '../persistence/roomModel';
@@ -38,12 +42,22 @@ const MAX_MIST = 48;
 const MAX_GLINTS = 48;
 const MAX_FLASHES = 10;
 
+interface RoomVibeProfile {
+  signature: string;
+  label: string;
+  moodScale: number;
+  lightSpillScale: number;
+  moteScale: number;
+  allowColoredPlayerGlow: boolean;
+}
+
 interface WaterSurfaceRun {
   x1: number;
   x2: number;
   surfaceY: number;
   bottomY: number;
-  toxic: boolean;
+  /** True for static water tiles; false for already-animated water sprites with built-in wave crests. */
+  drawWaterline: boolean;
 }
 
 interface WaterMaskRect {
@@ -51,7 +65,6 @@ interface WaterMaskRect {
   y: number;
   width: number;
   height: number;
-  toxic: boolean;
 }
 
 interface RoomWaterAnalysis {
@@ -121,13 +134,50 @@ interface TransientGlowFlash {
   duration: number;
 }
 
-const SWIMMABLE_OBJECT_IDS = new Set([
+const WATER_OBJECT_IDS = new Set([
   'swimmable_water_pool',
   'swimmable_water_ripple',
-]);
-const TOXIC_WATER_OBJECT_IDS = new Set([
   'water_surface_a',
   'water_surface_b',
+]);
+
+const WATER_RIPPLE_OBJECT_IDS = new Set([
+  'swimmable_water_ripple',
+  'water_surface_b',
+]);
+
+const BRIGHT_BACKGROUNDS = new Set([
+  'grassland',
+  'meadow',
+  'mountains',
+  'desert',
+]);
+
+const LUSH_BACKGROUNDS = new Set([
+  'forest',
+  'jungle_vines',
+]);
+
+const DARK_BACKGROUNDS = new Set([
+  'cave',
+  'dark_forest',
+  'spooky_moon',
+  'spooky_mountain',
+  'aurora',
+]);
+
+const STYLIZED_PURE_TILESET_KEYS = new Set([
+  BOYGAME_TILESET_KEY,
+  'wampos95',
+]);
+
+const DARK_TILESET_KEYS = new Set([
+  'cave',
+  'gothic',
+  'lava',
+  'cybercity yellow',
+  'cybercity pink',
+  'cybercity_extras',
 ]);
 
 function hashRoomSeed(text: string): number {
@@ -145,6 +195,161 @@ function seededUnit(seed: number, index: number, channel: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function findTilesetKeyForGid(gid: number): string | null {
+  for (let i = TILESETS.length - 1; i >= 0; i -= 1) {
+    const ts = TILESETS[i];
+    if (gid >= ts.firstGid && gid < ts.firstGid + ts.tileCount) {
+      return ts.key;
+    }
+  }
+  return null;
+}
+
+function resolveRoomVibeProfile(room: RoomSnapshotView): RoomVibeProfile {
+  const signature = `${room.id}:${room.version}:${room.updatedAt}:${room.background ?? ''}`;
+
+  // Sample terrain + background layers once per room to detect pure retro themes (Game Boy / WampOS)
+  // or naturally dark dungeon/cyber tilesets.
+  let totalTiles = 0;
+  let stylizedPureTiles = 0;
+  let boygameTiles = 0;
+  let wamposTiles = 0;
+  let darkTiles = 0;
+  const layers = [room.tileData.terrain, room.tileData.background] as const;
+  for (const layer of layers) {
+    for (let ty = 0; ty < ROOM_HEIGHT; ty += 1) {
+      const row = layer[ty];
+      if (!row) continue;
+      for (let tx = 0; tx < ROOM_WIDTH; tx += 1) {
+        const gid = decodeTileDataValue(row[tx]).gid;
+        if (gid <= 0) continue;
+        const key = findTilesetKeyForGid(gid);
+        if (!key || key === 'special') continue;
+        totalTiles += 1;
+        if (STYLIZED_PURE_TILESET_KEYS.has(key)) {
+          stylizedPureTiles += 1;
+          if (key === BOYGAME_TILESET_KEY) boygameTiles += 1;
+          if (key === 'wampos95') wamposTiles += 1;
+        } else if (DARK_TILESET_KEYS.has(key)) {
+          darkTiles += 1;
+        }
+      }
+    }
+  }
+
+  // Keep Game Boy & WampOS 95 rooms authentic — no twilight veil, neon spill, or mismatched fireflies.
+  if (totalTiles >= 6 && stylizedPureTiles / totalTiles >= 0.45) {
+    return {
+      signature,
+      label: boygameTiles >= wamposTiles ? 'room: GAMEBOY' : 'room: WAMPOS',
+      moodScale: 0,
+      lightSpillScale: 0,
+      moteScale: 0,
+      allowColoredPlayerGlow: false,
+    };
+  }
+
+  const bg = room.background ?? 'none';
+
+  // Custom photo backgrounds stay clean and bright.
+  if (parseCustomBackground(bg)) {
+    return {
+      signature,
+      label: 'room: PHOTO',
+      moodScale: 0.1,
+      lightSpillScale: 0.35,
+      moteScale: 0.5,
+      allowColoredPlayerGlow: false,
+    };
+  }
+
+  // Solid color backgrounds scale automatically by their luminance!
+  const solidHex = parseSolidColorBackgroundColor(bg);
+  if (solidHex) {
+    const lum = hexLuminance(solidHex);
+    if (lum > 0.36) {
+      return {
+        signature,
+        label: 'room: BRIGHT',
+        moodScale: 0.1,
+        lightSpillScale: 0.32,
+        moteScale: 0.5,
+        allowColoredPlayerGlow: false,
+      };
+    }
+    if (lum < 0.14) {
+      return {
+        signature,
+        label: 'room: DARK',
+        moodScale: 2.1,
+        lightSpillScale: 1.35,
+        moteScale: 1.15,
+        allowColoredPlayerGlow: true,
+      };
+    }
+    return {
+      signature,
+      label: 'room: MID',
+      moodScale: 1.0,
+      lightSpillScale: 0.85,
+      moteScale: 0.9,
+      allowColoredPlayerGlow: true,
+    };
+  }
+
+  if (BRIGHT_BACKGROUNDS.has(bg)) {
+    return {
+      signature,
+      label: 'room: BRIGHT',
+      moodScale: 0.12,
+      lightSpillScale: 0.38,
+      moteScale: 0.55,
+      allowColoredPlayerGlow: false,
+    };
+  }
+
+  if (DARK_BACKGROUNDS.has(bg)) {
+    return {
+      signature,
+      label: 'room: DARK',
+      moodScale: 2.2,
+      lightSpillScale: 1.35,
+      moteScale: 1.15,
+      allowColoredPlayerGlow: true,
+    };
+  }
+
+  if (LUSH_BACKGROUNDS.has(bg)) {
+    return {
+      signature,
+      label: 'room: LUSH',
+      moodScale: 1.0,
+      lightSpillScale: 0.85,
+      moteScale: 1.0,
+      allowColoredPlayerGlow: true,
+    };
+  }
+
+  // Default ('none' starfield / void): dark tilesets get full Tether contrast; others get balanced mood.
+  const mostlyDarkTiles = totalTiles >= 6 && darkTiles / totalTiles >= 0.4;
+  return {
+    signature,
+    label: mostlyDarkTiles ? 'room: DARK' : 'room: VOID',
+    moodScale: mostlyDarkTiles ? 2.1 : 1.35,
+    lightSpillScale: mostlyDarkTiles ? 1.35 : 1.05,
+    moteScale: 1.0,
+    allowColoredPlayerGlow: true,
+  };
+}
+
 function resolveComplementaryMoteColors(backgroundId: string | null | undefined): readonly number[] {
   if (backgroundId === 'desert') {
     return [0x8ef5ff, 0xffe599, 0x9fffe5];
@@ -152,7 +357,6 @@ function resolveComplementaryMoteColors(backgroundId: string | null | undefined)
   if (backgroundId === 'spooky_moon' || backgroundId === 'spooky_mountain') {
     return [0xdcff7a, 0xffe48a, 0x9cf7ff];
   }
-  // Classic Tether / Animal Well contrast: warm yellow-green fireflies + tiny cyan glints in cool dark spaces.
   return [0xd8ff78, 0xffe885, 0x98ffe2];
 }
 
@@ -189,14 +393,26 @@ function ensureRadialTexture(
   return scene.textures.exists(key);
 }
 
+interface RawWaterBox {
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+}
+
 function analyzeRoomWater(
   room: RoomSnapshotView,
   loadedRoom: LoadedFullRoom<LoadedRoomObject, unknown> | null,
+  roomOrigin: { x: number; y: number },
 ): RoomWaterAnalysis {
-  const signature = `${room.id}:${room.version}:${room.updatedAt}`;
-  const grid = new Uint8Array(ROOM_WIDTH * ROOM_HEIGHT);
+  const signature = `${room.id}:${room.version}:${room.updatedAt}:${loadedRoom?.liveObjects.length ?? 0}`;
+  const rects: WaterMaskRect[] = [];
+  const surfaceRuns: WaterSurfaceRun[] = [];
   let hasWater = false;
 
+  // 1. Static special `water` tiles (16x16 grid) — draw BOTH reflections AND flush glowing waterline!
+  const tileGrid = new Uint8Array(ROOM_WIDTH * ROOM_HEIGHT);
+  let hasTileWater = false;
   const specialIndex = getRoomSpecialTileIndex(room.tileData as RoomSnapshot['tileData']);
   if (specialIndex.hasSpecialTiles) {
     for (let ty = 0; ty < ROOM_HEIGHT; ty += 1) {
@@ -205,7 +421,8 @@ function analyzeRoomWater(
         if (!matches) continue;
         for (const match of matches) {
           if (match.kind === 'water') {
-            grid[ty * ROOM_WIDTH + tx] = 1;
+            tileGrid[ty * ROOM_WIDTH + tx] = 1;
+            hasTileWater = true;
             hasWater = true;
             break;
           }
@@ -214,15 +431,11 @@ function analyzeRoomWater(
     }
   }
 
-  const rects: WaterMaskRect[] = [];
-  const surfaceRuns: WaterSurfaceRun[] = [];
-
-  // Merge tile water into clean rects and detect air-facing water surface runs.
-  if (hasWater) {
+  if (hasTileWater) {
     for (let ty = 0; ty < ROOM_HEIGHT; ty += 1) {
       let runStart = -1;
       for (let tx = 0; tx <= ROOM_WIDTH; tx += 1) {
-        const filled = tx < ROOM_WIDTH && grid[ty * ROOM_WIDTH + tx] > 0;
+        const filled = tx < ROOM_WIDTH && tileGrid[ty * ROOM_WIDTH + tx] > 0;
         if (filled && runStart < 0) {
           runStart = tx;
         } else if (!filled && runStart >= 0) {
@@ -231,7 +444,6 @@ function analyzeRoomWater(
             y: ty * TILE_SIZE,
             width: (tx - runStart) * TILE_SIZE,
             height: TILE_SIZE,
-            toxic: false,
           });
           runStart = -1;
         }
@@ -244,15 +456,15 @@ function analyzeRoomWater(
       for (let tx = 0; tx <= ROOM_WIDTH; tx += 1) {
         const isSurface =
           tx < ROOM_WIDTH &&
-          grid[ty * ROOM_WIDTH + tx] > 0 &&
-          (ty === 0 || grid[(ty - 1) * ROOM_WIDTH + tx] === 0);
+          tileGrid[ty * ROOM_WIDTH + tx] > 0 &&
+          (ty === 0 || tileGrid[(ty - 1) * ROOM_WIDTH + tx] === 0);
         if (isSurface) {
           if (runStart < 0) {
             runStart = tx;
             maxDepthRows = 1;
           }
           let depthRows = 1;
-          while (ty + depthRows < ROOM_HEIGHT && grid[(ty + depthRows) * ROOM_WIDTH + tx] > 0) {
+          while (ty + depthRows < ROOM_HEIGHT && tileGrid[(ty + depthRows) * ROOM_WIDTH + tx] > 0) {
             depthRows += 1;
           }
           if (depthRows > maxDepthRows) maxDepthRows = depthRows;
@@ -260,9 +472,9 @@ function analyzeRoomWater(
           surfaceRuns.push({
             x1: runStart * TILE_SIZE,
             x2: tx * TILE_SIZE,
-            surfaceY: ty * TILE_SIZE + 2,
+            surfaceY: ty * TILE_SIZE + 1,
             bottomY: (ty + maxDepthRows) * TILE_SIZE,
-            toxic: false,
+            drawWaterline: true,
           });
           runStart = -1;
         }
@@ -270,44 +482,77 @@ function analyzeRoomWater(
     }
   }
 
-  // Also include animated water pool / ripple placed objects in regular rooms!
+  // 2. Animated water objects (`water_surface_a/b`, `swimmable_water_pool/ripple`):
+  // Use exact pixel bounds tucked cleanly beneath their built-in animated wave crest,
+  // merge stacked/adjacent pools, and skip the duplicate squiggly waterline (`drawWaterline: false`)!
   if (loadedRoom) {
+    const objectBoxes: RawWaterBox[] = [];
     for (const obj of loadedRoom.liveObjects) {
       if (!obj.sprite.active) continue;
       const id = obj.config.id;
-      const isSwimmable = SWIMMABLE_OBJECT_IDS.has(id);
-      const isToxic = TOXIC_WATER_OBJECT_IDS.has(id);
-      if (!isSwimmable && !isToxic) continue;
+      if (!WATER_OBJECT_IDS.has(id)) continue;
 
-      const w = obj.config.frameWidth || TILE_SIZE;
-      const h = obj.config.frameHeight || TILE_SIZE;
-      const originX = loadedRoom.image.x;
-      const originY = loadedRoom.image.y;
-      const lx = Math.round(obj.sprite.x - originX - w * 0.5);
-      const ly = Math.round(obj.sprite.y - originY - h * 0.5);
-      const topInset = isToxic ? Math.round(h * 0.42) : Math.round(h * 0.22);
-      const surfaceY = ly + topInset;
-      const rectH = Math.max(6, h - topInset);
+      const bounds = obj.sprite.getBounds();
+      const topInset = WATER_RIPPLE_OBJECT_IDS.has(id) ? 4 : 6;
+      const x1 = Math.max(0, Math.round(bounds.left - roomOrigin.x));
+      const x2 = Math.min(ROOM_PX_WIDTH, Math.round(bounds.right - roomOrigin.x));
+      const y1 = Math.max(0, Math.round(bounds.top - roomOrigin.y + topInset));
+      const y2 = Math.min(ROOM_PX_HEIGHT, Math.round(bounds.bottom - roomOrigin.y));
+      if (x2 <= x1 || y2 <= y1) continue;
 
       hasWater = true;
-      rects.push({
-        x: lx,
-        y: surfaceY,
-        width: w,
-        height: rectH,
-        toxic: isToxic,
+      objectBoxes.push({ x1, x2, y1, y2 });
+      rects.push({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+    }
+
+    if (objectBoxes.length > 0) {
+      // Keep only boxes that have no other water box directly covering their top edge.
+      const topBoxes = objectBoxes.filter((box) => {
+        const midX = (box.x1 + box.x2) * 0.5;
+        return !objectBoxes.some(
+          (other) =>
+            other !== box &&
+            other.x1 <= midX &&
+            other.x2 >= midX &&
+            other.y1 < box.y1 &&
+            other.y2 >= box.y1 - 8,
+        );
       });
-      surfaceRuns.push({
-        x1: lx,
-        x2: lx + w,
-        surfaceY,
-        bottomY: ly + h,
-        toxic: isToxic,
-      });
+
+      // Group top boxes by similar surfaceY (within 3px) and merge horizontally touching spans.
+      topBoxes.sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1);
+      const mergedTops: RawWaterBox[] = [];
+      for (const box of topBoxes) {
+        const prev = mergedTops[mergedTops.length - 1];
+        if (prev && Math.abs(prev.y1 - box.y1) <= 3 && box.x1 <= prev.x2 + 2) {
+          prev.x2 = Math.max(prev.x2, box.x2);
+          prev.y1 = Math.min(prev.y1, box.y1);
+          prev.y2 = Math.max(prev.y2, box.y2);
+        } else {
+          mergedTops.push({ ...box });
+        }
+      }
+
+      // Compute full pool depth beneath each merged surface span (so stacked rows reflect deeply!).
+      for (const span of mergedTops) {
+        let bottomY = span.y2;
+        for (const box of objectBoxes) {
+          if (box.x2 > span.x1 + 2 && box.x1 < span.x2 - 2 && box.y1 >= span.y1 - 2) {
+            if (box.y2 > bottomY) bottomY = box.y2;
+          }
+        }
+        surfaceRuns.push({
+          x1: span.x1,
+          x2: span.x2,
+          surfaceY: span.y1,
+          bottomY,
+          drawWaterline: false,
+        });
+      }
     }
   }
 
-  // Sample evenly spaced subtle waterline glow emitters along surface runs.
+  // Sample evenly spaced subtle waterline glow emitters along merged surface runs.
   const surfaceLights: Array<{ x: number; y: number; color: number }> = [];
   for (const run of surfaceRuns) {
     const span = Math.max(16, run.x2 - run.x1);
@@ -317,7 +562,7 @@ function analyzeRoomWater(
       surfaceLights.push({
         x: run.x1 + span * t,
         y: run.surfaceY + 4,
-        color: run.toxic ? 0x5ce858 : 0x2fd6ff,
+        color: 0x2fd6ff,
       });
     }
   }
@@ -342,6 +587,7 @@ export class TetherVibeRuntime {
   private waterCtx: CanvasRenderingContext2D | null = null;
   private waterSprite: Phaser.GameObjects.Image | null = null;
   private cachedWaterAnalysis: RoomWaterAnalysis | null = null;
+  private cachedRoomProfile: RoomVibeProfile | null = null;
 
   private fxGraphics: Phaser.GameObjects.Graphics | null = null;
   private motesGraphics: Phaser.GameObjects.Graphics | null = null;
@@ -355,6 +601,7 @@ export class TetherVibeRuntime {
   private lastNowMs = 0;
   private elapsedSec = 0;
   private wasInWater = false;
+  private prevPlayerVy = 0;
   private lastSwimRippleSec = 0;
   private lastRoomId: string | null = null;
   private glowOverlayDirty = false;
@@ -366,9 +613,9 @@ export class TetherVibeRuntime {
       x: 0,
       y: 0,
       radius: 0,
-      maxRadius: 18,
+      maxRadius: 24,
       age: 0,
-      duration: 0.6,
+      duration: 0.68,
       color: 0x5ef2ff,
       underwater: false,
     }));
@@ -417,6 +664,7 @@ export class TetherVibeRuntime {
     if (!inPlay || !settings.enabled || !input.room || !input.roomOrigin) {
       this.hideAllVisuals();
       this.wasInWater = false;
+      this.prevPlayerVy = 0;
       this.lastNowMs = 0;
       return;
     }
@@ -433,11 +681,15 @@ export class TetherVibeRuntime {
       this.lastRoomId = input.room.id;
       this.clearParticles();
       this.wasInWater = input.inWater;
+      this.prevPlayerVy = input.playerBody?.velocity.y ?? 0;
     }
 
     const reducedMotion = prefersReducedMotion();
     const batterySaver = getDevicePerformanceMode() === 'battery-saver';
-    const waterAnalysis = this.getOrAnalyzeRoomWater(input.room, input.loadedRoom);
+    const roomProfile = this.getOrResolveRoomProfile(input.room);
+    this.domShell.setRoomProfileLabel(roomProfile.label);
+
+    const waterAnalysis = this.getOrAnalyzeRoomWater(input.room, input.loadedRoom, input.roomOrigin);
 
     // 1. Trigger splashes & chromatic ripples from player water interaction + spatial fluid events.
     if (settings.ripplesAndSplashes > 0.01 && !reducedMotion) {
@@ -469,20 +721,30 @@ export class TetherVibeRuntime {
       this.waterSprite.setVisible(false);
     }
 
-    // 3. Render warm complementary firefly / bioluminescent spore motes.
-    if (settings.ambientMotes > 0.01 && !reducedMotion && !batterySaver) {
-      this.renderAmbientMotes(input, settings.ambientMotes);
+    // 3. Render warm complementary firefly / bioluminescent spore motes (auto-scaled by room type).
+    const effectiveMotes = Math.min(1, settings.ambientMotes * roomProfile.moteScale);
+    if (effectiveMotes > 0.01 && !reducedMotion && !batterySaver) {
+      this.renderAmbientMotes(input, effectiveMotes);
     } else if (this.motesGraphics) {
       this.motesGraphics.clear();
     }
 
-    // 4. Render deep atmosphere mood contrast veil & additive light spill (WebGL).
+    // 4. Render room-aware atmosphere mood veil & additive light spill (WebGL).
     this.stepFlashes(dtSec);
+    const effectiveMood = Math.min(1, settings.atmosphereDepth * roomProfile.moodScale);
+    const effectiveLightSpill = Math.min(1, settings.lightSpill * roomProfile.lightSpillScale);
     if (
       this.supportsWebGl() &&
-      (settings.atmosphereDepth > 0.01 || settings.lightSpill > 0.01)
+      (effectiveMood > 0.01 || effectiveLightSpill > 0.01)
     ) {
-      this.renderAtmosphereAndGlow(input, waterAnalysis, settings);
+      this.renderAtmosphereAndGlow(
+        input,
+        waterAnalysis,
+        settings,
+        roomProfile,
+        effectiveMood,
+        effectiveLightSpill,
+      );
     } else {
       this.veilOverlay?.setVisible(false);
       this.glowOverlay?.setVisible(false);
@@ -493,9 +755,11 @@ export class TetherVibeRuntime {
     this.hideAllVisuals();
     this.clearParticles();
     this.cachedWaterAnalysis = null;
+    this.cachedRoomProfile = null;
     this.lastRoomId = null;
     this.lastNowMs = 0;
     this.wasInWater = false;
+    this.prevPlayerVy = 0;
   }
 
   destroy(): void {
@@ -541,15 +805,25 @@ export class TetherVibeRuntime {
     this.flashes.length = 0;
   }
 
+  private getOrResolveRoomProfile(room: RoomSnapshotView): RoomVibeProfile {
+    const signature = `${room.id}:${room.version}:${room.updatedAt}:${room.background ?? ''}`;
+    if (this.cachedRoomProfile && this.cachedRoomProfile.signature === signature) {
+      return this.cachedRoomProfile;
+    }
+    this.cachedRoomProfile = resolveRoomVibeProfile(room);
+    return this.cachedRoomProfile;
+  }
+
   private getOrAnalyzeRoomWater(
     room: RoomSnapshotView,
     loadedRoom: LoadedFullRoom<LoadedRoomObject, unknown> | null,
+    roomOrigin: { x: number; y: number },
   ): RoomWaterAnalysis {
-    const signature = `${room.id}:${room.version}:${room.updatedAt}`;
+    const signature = `${room.id}:${room.version}:${room.updatedAt}:${loadedRoom?.liveObjects.length ?? 0}`;
     if (this.cachedWaterAnalysis && this.cachedWaterAnalysis.signature === signature) {
       return this.cachedWaterAnalysis;
     }
-    this.cachedWaterAnalysis = analyzeRoomWater(room, loadedRoom);
+    this.cachedWaterAnalysis = analyzeRoomWater(room, loadedRoom, roomOrigin);
     return this.cachedWaterAnalysis;
   }
 
@@ -560,49 +834,59 @@ export class TetherVibeRuntime {
     const body = input.playerBody;
     if (!body) {
       this.wasInWater = false;
+      this.prevPlayerVy = 0;
       return;
     }
     const inWater = input.inWater;
     const speed = Math.hypot(body.velocity.x, body.velocity.y);
+    const swimStrokeTriggered = inWater && body.velocity.y < -55 && this.prevPlayerVy > -25;
+
     if (inWater !== this.wasInWater) {
-      // Big entry or exit splash!
+      // Unmistakable entry/exit 3-layer splash + chromatic surface ring!
       this.spawnSplashCluster(
         {
           x: body.center.x,
-          y: inWater ? body.bottom - 2 : body.bottom - 4,
+          y: inWater ? body.top + 4 : body.bottom - 2,
           vx: body.velocity.x,
           vy: body.velocity.y,
           kind: 'water',
-          intensity: Math.min(1.4, 0.7 + speed / 240),
+          intensity: Math.min(1.45, 0.9 + speed / 220),
         },
         settings.ripplesAndSplashes,
       );
       this.lastSwimRippleSec = this.elapsedSec;
-    } else if (inWater && speed > 42 && this.elapsedSec - this.lastSwimRippleSec > 0.17) {
+    } else if (
+      inWater &&
+      (swimStrokeTriggered || (speed > 22 && this.elapsedSec - this.lastSwimRippleSec > 0.16))
+    ) {
       // Tether-style underwater chromatic aberration ripple ring!
       this.spawnRipple(
         body.center.x,
         body.center.y,
-        14 + Math.min(14, speed * 0.06),
-        0.52,
-        0x5cf4ff,
+        swimStrokeTriggered ? 28 : 20 + Math.min(14, speed * 0.08),
+        swimStrokeTriggered ? 0.72 : 0.62,
+        0x72f7ff,
         true,
       );
-      // Subtle underwater micro-bubble glint.
-      this.spawnGlint(
-        body.center.x + (Math.random() - 0.5) * 10,
-        body.center.y + (Math.random() - 0.5) * 8,
-        (Math.random() - 0.5) * 18,
-        -24 - Math.random() * 24,
-        0xbcfaff,
-      );
+      // Rising underwater micro-bubbles / glints.
+      const bubbleCount = swimStrokeTriggered ? 3 : 1;
+      for (let i = 0; i < bubbleCount; i += 1) {
+        this.spawnGlint(
+          body.center.x + (Math.random() - 0.5) * 12,
+          body.center.y + (Math.random() - 0.5) * 8,
+          (Math.random() - 0.5) * 22,
+          -28 - Math.random() * 28,
+          0xd2fcff,
+        );
+      }
       this.lastSwimRippleSec = this.elapsedSec;
     }
     this.wasInWater = inWater;
+    this.prevPlayerVy = body.velocity.y;
   }
 
   private spawnSplashCluster(event: TetherVibeSplashEvent, strength: number): void {
-    const scale = Math.max(0.3, Math.min(1.5, (event.intensity ?? 0.9) * strength));
+    const scale = Math.max(0.35, Math.min(1.5, (event.intensity ?? 1.0) * strength));
     const colors =
       event.kind === 'acid'
         ? { drop: 0x8cff70, mist: 0xc2ff9c, glint: 0xf4ffcf, ripple: 0x6dff62, glow: 0x5ce858 }
@@ -616,51 +900,51 @@ export class TetherVibeRuntime {
                 ripple: event.color ?? 0x68dcff,
                 glow: event.color ?? 0x48c9ff,
               }
-            : { drop: 0x56d8ff, mist: 0xaef6ff, glint: 0xffffff, ripple: 0x62f4ff, glow: 0x38d4ff };
+            : { drop: 0x74e8ff, mist: 0xc0f8ff, glint: 0xffffff, ripple: 0x76f6ff, glow: 0x38d4ff };
 
     // 1. Chromatic aberration ripple ring!
     this.spawnRipple(
       event.x,
       event.y,
-      (event.kind === 'portal' ? 24 : 18) * scale,
-      event.kind === 'portal' ? 0.36 : 0.55,
+      (event.kind === 'portal' ? 28 : 26) * scale,
+      event.kind === 'portal' ? 0.44 : 0.68,
       colors.ripple,
       event.kind === 'portal',
     );
 
     // 2. Drops (ballistic burst with gravity)
-    const dropCount = Math.max(3, Math.round(8 * scale));
+    const dropCount = Math.max(4, Math.round(10 * scale));
     for (let i = 0; i < dropCount; i += 1) {
       const angle =
         event.kind === 'portal'
           ? (i / dropCount) * Math.PI * 2 + Math.random() * 0.4
-          : -Math.PI * (0.14 + Math.random() * 0.72);
-      const speed = (48 + Math.random() * 110) * scale;
-      const vx = Math.cos(angle) * speed + (event.vx ?? 0) * 0.22;
-      const vy = Math.sin(angle) * speed - (event.kind === 'portal' ? 0 : 25);
-      this.spawnDrop(event.x + (Math.random() - 0.5) * 6, event.y, vx, vy, colors.drop, scale);
+          : -Math.PI * (0.12 + Math.random() * 0.76);
+      const speed = (58 + Math.random() * 125) * scale;
+      const vx = Math.cos(angle) * speed + (event.vx ?? 0) * 0.24;
+      const vy = Math.sin(angle) * speed - (event.kind === 'portal' ? 0 : 30);
+      this.spawnDrop(event.x + (Math.random() - 0.5) * 8, event.y, vx, vy, colors.drop, scale);
     }
 
     // 3. Mist (soft rising vapor puffs)
-    const mistCount = Math.max(2, Math.round(5 * scale));
+    const mistCount = Math.max(3, Math.round(6 * scale));
     for (let i = 0; i < mistCount; i += 1) {
       this.spawnMist(
-        event.x + (Math.random() - 0.5) * 12,
-        event.y - Math.random() * 4,
-        (Math.random() - 0.5) * 28,
-        -18 - Math.random() * 28,
+        event.x + (Math.random() - 0.5) * 14,
+        event.y - Math.random() * 5,
+        (Math.random() - 0.5) * 32,
+        -22 - Math.random() * 32,
         colors.mist,
       );
     }
 
     // 4. Glint (crisp 1-2px twinkling specular sparks)
-    const glintCount = Math.max(2, Math.round(5 * scale));
+    const glintCount = Math.max(3, Math.round(6 * scale));
     for (let i = 0; i < glintCount; i += 1) {
       this.spawnGlint(
-        event.x + (Math.random() - 0.5) * 16,
-        event.y - Math.random() * 8,
-        (Math.random() - 0.5) * 42,
-        -28 - Math.random() * 44,
+        event.x + (Math.random() - 0.5) * 18,
+        event.y - Math.random() * 10,
+        (Math.random() - 0.5) * 48,
+        -32 - Math.random() * 48,
         colors.glint,
       );
     }
@@ -672,11 +956,11 @@ export class TetherVibeRuntime {
     this.flashes.push({
       x: event.x,
       y: event.y,
-      radius: (event.kind === 'portal' ? 68 : 44) * scale,
+      radius: (event.kind === 'portal' ? 70 : 48) * scale,
       color: colors.glow,
-      alpha: Math.min(0.62, 0.34 * scale),
+      alpha: Math.min(0.62, 0.36 * scale),
       age: 0,
-      duration: event.kind === 'portal' ? 0.28 : 0.24,
+      duration: event.kind === 'portal' ? 0.28 : 0.26,
     });
   }
 
@@ -693,7 +977,7 @@ export class TetherVibeRuntime {
         r.active = true;
         r.x = x;
         r.y = y;
-        r.radius = 2;
+        r.radius = 3;
         r.maxRadius = maxRadius;
         r.age = 0;
         r.duration = duration;
@@ -720,9 +1004,9 @@ export class TetherVibeRuntime {
         d.vx = vx;
         d.vy = vy;
         d.age = 0;
-        d.duration = 0.28 + Math.random() * 0.26;
+        d.duration = 0.32 + Math.random() * 0.28;
         d.color = color;
-        d.size = scale > 0.85 && Math.random() > 0.45 ? 2 : 1;
+        d.size = scale > 0.55 ? 2 : 1;
         return;
       }
     }
@@ -737,10 +1021,10 @@ export class TetherVibeRuntime {
         m.vx = vx;
         m.vy = vy;
         m.age = 0;
-        m.duration = 0.36 + Math.random() * 0.32;
+        m.duration = 0.4 + Math.random() * 0.34;
         m.color = color;
-        m.startSize = 2;
-        m.endSize = 5 + Math.random() * 3;
+        m.startSize = 2.5;
+        m.endSize = 6 + Math.random() * 3.5;
         return;
       }
     }
@@ -755,7 +1039,7 @@ export class TetherVibeRuntime {
         g.vx = vx;
         g.vy = vy;
         g.age = 0;
-        g.duration = 0.18 + Math.random() * 0.22;
+        g.duration = 0.22 + Math.random() * 0.24;
         g.color = color;
         g.phase = Math.random() * Math.PI * 2;
         return;
@@ -780,19 +1064,19 @@ export class TetherVibeRuntime {
       }
       const t = r.age / r.duration;
       const easeOut = 1 - (1 - t) * (1 - t);
-      const rx = 2 + (r.maxRadius - 2) * easeOut;
-      const ry = rx * (r.underwater ? 0.86 : 0.42);
-      const alpha = (1 - t) * (1 - t) * 0.82 * strength;
-      const split = 1.45 * (1 - t * 0.45);
+      const rx = 3 + (r.maxRadius - 3) * easeOut;
+      const ry = rx * (r.underwater ? 0.86 : 0.44);
+      const alpha = Math.min(1, (1 - t) * (1 - t * 0.65) * 0.94 * Math.max(0.5, strength));
+      const split = 1.8 * (1 - t * 0.35);
 
       // Magenta/red chromatic fringe left
-      g.lineStyle(1, 0xff46be, alpha * 0.62);
+      g.lineStyle(1.25, 0xff44c2, alpha * 0.72);
       g.strokeEllipse(r.x - split, r.y, rx * 2, ry * 2);
       // Electric cyan chromatic fringe right
-      g.lineStyle(1, 0x38f6ff, alpha * 0.72);
+      g.lineStyle(1.25, 0x38f6ff, alpha * 0.82);
       g.strokeEllipse(r.x + split, r.y, rx * 2, ry * 2);
       // Crisp bright core ring
-      g.lineStyle(1, r.color, alpha * 0.92);
+      g.lineStyle(1.5, r.color, alpha);
       g.strokeEllipse(r.x, r.y, rx * 2, ry * 2);
     }
 
@@ -809,7 +1093,7 @@ export class TetherVibeRuntime {
       m.vx *= Math.pow(0.18, dtSec);
       const t = m.age / m.duration;
       const size = m.startSize + (m.endSize - m.startSize) * t;
-      const alpha = (1 - t) * 0.28 * strength;
+      const alpha = (1 - t) * 0.36 * strength;
       g.fillStyle(m.color, alpha);
       g.fillRect(Math.round(m.x - size * 0.5), Math.round(m.y - size * 0.5), Math.round(size), Math.round(size));
     }
@@ -826,8 +1110,8 @@ export class TetherVibeRuntime {
       d.x += d.vx * dtSec;
       d.y += d.vy * dtSec;
       const t = d.age / d.duration;
-      const alpha = (1 - t) * 0.92 * strength;
-      const sz = t > 0.65 ? 1 : d.size;
+      const alpha = Math.min(1, (1 - t * 0.85) * 0.96 * Math.max(0.55, strength));
+      const sz = t > 0.7 ? 1 : d.size;
       g.fillStyle(d.color, alpha);
       g.fillRect(Math.round(d.x), Math.round(d.y), sz, sz);
     }
@@ -844,16 +1128,16 @@ export class TetherVibeRuntime {
       gl.y += gl.vy * dtSec;
       gl.vy += 45 * dtSec;
       const t = gl.age / gl.duration;
-      const twinkle = 0.55 + 0.45 * Math.sin(this.elapsedSec * 28 + gl.phase);
-      const alpha = (1 - t) * twinkle * 0.95 * strength;
+      const twinkle = 0.6 + 0.4 * Math.sin(this.elapsedSec * 28 + gl.phase);
+      const alpha = (1 - t) * twinkle * 0.98 * Math.max(0.55, strength);
       const px = Math.round(gl.x);
       const py = Math.round(gl.y);
       g.fillStyle(gl.color, alpha);
-      g.fillRect(px, py, 1, 1);
-      if (t < 0.45) {
-        g.fillStyle(gl.color, alpha * 0.48);
-        g.fillRect(px - 1, py, 3, 1);
-        g.fillRect(px, py - 1, 1, 3);
+      g.fillRect(px, py, 2, 2);
+      if (t < 0.55) {
+        g.fillStyle(gl.color, alpha * 0.55);
+        g.fillRect(px - 1, py, 4, 1);
+        g.fillRect(px, py - 1, 1, 4);
       }
     }
   }
@@ -902,19 +1186,13 @@ export class TetherVibeRuntime {
     }
     ctx.clip();
 
-    // Subtle deep midnight tint so reflections read crisply against dark indigo depth.
     if (reflectionStrength > 0.01) {
       for (const run of water.surfaceRuns) {
         const spanW = Math.max(1, run.x2 - run.x1);
         const depthH = Math.max(8, run.bottomY - run.surfaceY);
         const grad = ctx.createLinearGradient(0, run.surfaceY, 0, run.bottomY);
-        if (run.toxic) {
-          grad.addColorStop(0, `rgba(6, 26, 18, ${(0.24 * reflectionStrength).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(3, 14, 10, ${(0.56 * reflectionStrength).toFixed(3)})`);
-        } else {
-          grad.addColorStop(0, `rgba(5, 18, 38, ${(0.22 * reflectionStrength).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(3, 9, 24, ${(0.58 * reflectionStrength).toFixed(3)})`);
-        }
+        grad.addColorStop(0, `rgba(5, 18, 38, ${(0.2 * reflectionStrength).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(3, 9, 24, ${(0.54 * reflectionStrength).toFixed(3)})`);
         ctx.fillStyle = grad;
         ctx.fillRect(run.x1, run.surfaceY, spanW, depthH);
 
@@ -929,7 +1207,7 @@ export class TetherVibeRuntime {
             const waveX = reducedMotion
               ? 0
               : Math.sin(dy * 0.32 - timeSec * 4.2 + run.x1 * 0.04) * (1.1 + dy * 0.032);
-            const alpha = (0.1 + 0.36 * falloff * falloff) * reflectionStrength;
+            const alpha = (0.1 + 0.38 * falloff * falloff) * reflectionStrength;
             ctx.save();
             ctx.globalAlpha = alpha;
             ctx.translate(0, run.surfaceY + dy + stripH);
@@ -964,7 +1242,7 @@ export class TetherVibeRuntime {
               const reflectY = run.surfaceY + distAbove;
               const waveX = reducedMotion ? 0 : Math.sin(timeSec * 5.4 + distAbove * 0.2) * 1.4;
               ctx.save();
-              ctx.globalAlpha = Math.max(0.08, (1 - Math.max(0, distAbove) / 72) * 0.44 * reflectionStrength);
+              ctx.globalAlpha = Math.max(0.08, (1 - Math.max(0, distAbove) / 72) * 0.46 * reflectionStrength);
               ctx.translate(plx + waveX, reflectY);
               ctx.scale(playerSprite.flipX ? -1 : 1, -1);
               ctx.drawImage(
@@ -983,15 +1261,15 @@ export class TetherVibeRuntime {
           }
         }
 
-        // Subtle horizontal caustic scanline dashes inside deep water (Tether glyph shimmer feel).
-        ctx.fillStyle = run.toxic ? '#8bff7a' : '#7aefff';
+        // Subtle horizontal caustic scanline dashes inside deep water.
+        ctx.fillStyle = '#7aefff';
         for (let dy = 6; dy < depthH - 2; dy += 8) {
           const phase = timeSec * 1.9 + dy * 0.41;
           for (let sx = run.x1 + 4; sx < run.x2 - 6; sx += 18) {
             const wave = Math.sin(sx * 0.13 + phase);
             if (wave > 0.52) {
               const dashW = 4 + Math.round((wave - 0.52) * 12);
-              ctx.globalAlpha = (wave - 0.52) * 0.34 * reflectionStrength;
+              ctx.globalAlpha = (wave - 0.52) * 0.32 * reflectionStrength;
               ctx.fillRect(Math.round(sx + wave * 2), Math.round(run.surfaceY + dy), dashW, 1);
             }
           }
@@ -1000,14 +1278,13 @@ export class TetherVibeRuntime {
     }
     ctx.restore();
 
-    // 2. Razor-thin animated electric waterline along every air-facing water top!
+    // 2. Razor-thin animated electric waterline ONLY on static special water tiles
+    // (already-animated water_surface_* / swimmable_water_* sprites keep their built-in waves!).
     if (waterlineStrength > 0.01) {
       for (const run of water.surfaceRuns) {
-        const haloColor = run.toxic ? 'rgba(92, 232, 88, ' : 'rgba(42, 198, 255, ';
-        const coreColor = run.toxic ? '#d8ff96' : '#a6f8ff';
+        if (!run.drawWaterline) continue;
 
-        // Soft glowing halo ribbon
-        ctx.strokeStyle = `${haloColor}${(0.34 * waterlineStrength).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(42, 198, 255, ${(0.34 * waterlineStrength).toFixed(3)})`;
         ctx.lineWidth = 3.2;
         ctx.beginPath();
         for (let x = run.x1; x <= run.x2; x += 4) {
@@ -1017,8 +1294,7 @@ export class TetherVibeRuntime {
         }
         ctx.stroke();
 
-        // Crisp 1px electric surface line
-        ctx.strokeStyle = coreColor;
+        ctx.strokeStyle = '#a6f8ff';
         ctx.globalAlpha = Math.min(1, 0.94 * waterlineStrength);
         ctx.lineWidth = 1.25;
         ctx.beginPath();
@@ -1084,7 +1360,6 @@ export class TetherVibeRuntime {
       const alpha = Math.min(0.96, (twinkle + beatBoost + nearPlayerBoost) * moteStrength);
       const color = colors[i % colors.length] ?? 0xdcff78;
 
-      // Soft outer bioluminescent halo + crisp 2px bright core (reads cleanly even over lush backgrounds)
       const rx = Math.round(wx);
       const ry = Math.round(wy);
       g.fillStyle(color, alpha * 0.28);
@@ -1154,6 +1429,9 @@ export class TetherVibeRuntime {
     input: TetherVibeFrameInput<LoadedRoomObject, unknown>,
     water: RoomWaterAnalysis,
     settings: TetherVibeSettings,
+    roomProfile: RoomVibeProfile,
+    effectiveMood: number,
+    effectiveLightSpill: number,
   ): void {
     const origin = input.roomOrigin;
     const room = input.room;
@@ -1168,7 +1446,7 @@ export class TetherVibeRuntime {
     const cutouts: Array<{ x: number; y: number; diameter: number }> = [];
     const glows: Array<{ x: number; y: number; diameter: number; tint: number; alpha: number }> = [];
 
-    const lightScale = settings.lightSpill;
+    const lightScale = effectiveLightSpill;
     const beatScale = 1 + Math.min(0.18, input.beatPulse * 0.18);
 
     // 1. Player illumination cutout + subtle hero readability aura
@@ -1177,7 +1455,7 @@ export class TetherVibeRuntime {
       const py = input.playerBody.center.y - origin.y - 2;
       const breathe = 1 + Math.sin(this.elapsedSec * 2.4) * 0.04;
       cutouts.push({ x: px, y: py, diameter: Math.round(215 * breathe) });
-      if (lightScale > 0.01) {
+      if (lightScale > 0.01 && roomProfile.allowColoredPlayerGlow) {
         glows.push({
           x: px,
           y: py,
@@ -1272,11 +1550,11 @@ export class TetherVibeRuntime {
     }
 
     // Draw dark obsidian/biome mood veil (skip if room already runs WAMP's native dark lighting).
-    const showVeil = !input.hasNativeDarkLighting && settings.atmosphereDepth > 0.01;
+    const showVeil = !input.hasNativeDarkLighting && effectiveMood > 0.01;
     veil.setVisible(showVeil);
     if (showVeil) {
       const moodTint = resolveMoodDarkTint(room.background);
-      const ambientAlpha = Math.min(0.86, settings.atmosphereDepth * 0.84);
+      const ambientAlpha = Math.min(0.76, effectiveMood * 0.84);
       veil.clear();
       veil.fill(moodTint, ambientAlpha, 0, 0, ROOM_PX_WIDTH, ROOM_PX_HEIGHT);
       if (cutouts.length > 0) {

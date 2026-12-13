@@ -9,19 +9,21 @@ import {
 } from './tetherVibeSettings';
 
 describe('tetherVibeSettings', () => {
-  it('defaults to the enabled tether preset and clamps out-of-range slider values', () => {
+  it('defaults to the enabled tether preset, clamps slider values, and migrates legacy crtAndVignette', () => {
     const normalized = normalizeTetherVibeSettings({
       preset: 'deep',
       atmosphereDepth: 2.5,
       waterReflections: -0.4,
-      crtAndVignette: Number.NaN,
+      vignette: Number.NaN,
+      crtAndVignette: 0.52,
     });
 
     expect(normalized.enabled).toBe(true);
     expect(normalized.preset).toBe('deep');
     expect(normalized.atmosphereDepth).toBe(1);
     expect(normalized.waterReflections).toBe(0);
-    expect(normalized.crtAndVignette).toBe(TETHER_VIBE_PRESETS.deep.crtAndVignette);
+    expect(normalized.vignette).toBe(TETHER_VIBE_PRESETS.deep.vignette);
+    expect(normalized.crtScanlines).toBe(0.52);
   });
 
   it('switches presets cleanly and notifies subscribers', () => {
@@ -33,10 +35,13 @@ describe('tetherVibeSettings', () => {
     applyTetherVibePreset('off');
     expect(getTetherVibeSettings().enabled).toBe(false);
     expect(getTetherVibeSettings().atmosphereDepth).toBe(0);
+    expect(getTetherVibeSettings().vignette).toBe(0);
+    expect(getTetherVibeSettings().crtScanlines).toBe(0);
 
-    setTetherVibeSettings({ enabled: true, waterReflections: 0.9 });
+    setTetherVibeSettings({ enabled: true, waterReflections: 0.9, crtScanlines: 0.3 });
     expect(getTetherVibeSettings().enabled).toBe(true);
     expect(getTetherVibeSettings().waterReflections).toBe(0.9);
+    expect(getTetherVibeSettings().crtScanlines).toBe(0.3);
 
     applyTetherVibePreset('tether');
     expect(getTetherVibeSettings().preset).toBe('tether');

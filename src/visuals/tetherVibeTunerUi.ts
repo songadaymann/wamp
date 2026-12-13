@@ -25,7 +25,8 @@ const SLIDER_DEFS: readonly SliderDef[] = [
   { key: 'ripplesAndSplashes', label: 'Ripples & Splash' },
   { key: 'lightSpill', label: 'Light Spill' },
   { key: 'ambientMotes', label: 'Firefly Motes' },
-  { key: 'crtAndVignette', label: 'CRT & Vignette' },
+  { key: 'vignette', label: 'Edge Vignette' },
+  { key: 'crtScanlines', label: 'CRT Scanlines' },
 ];
 
 const PRESET_BUTTONS: readonly { id: TetherVibePresetId; label: string }[] = [
@@ -54,20 +55,20 @@ const TUNER_CSS = `
   background: radial-gradient(
     ellipse 80% 76% at 50% 50%,
     rgba(2, 6, 16, 0) 46%,
-    rgba(2, 6, 16, calc(var(--tv-crt, 0.4) * 0.52)) 84%,
-    rgba(1, 3, 10, calc(var(--tv-crt, 0.4) * 0.88)) 100%
+    rgba(2, 6, 16, calc(var(--tv-vignette, 0.58) * 0.52)) 84%,
+    rgba(1, 3, 10, calc(var(--tv-vignette, 0.58) * 0.88)) 100%
   );
-  box-shadow: inset 0 0 calc(var(--tv-crt, 0.4) * 44px) rgba(0, 8, 22, calc(var(--tv-crt, 0.4) * 0.65));
+  box-shadow: inset 0 0 calc(var(--tv-vignette, 0.58) * 44px) rgba(0, 8, 22, calc(var(--tv-vignette, 0.58) * 0.65));
 }
 [${OVERLAY_ATTR}] .tv-scanlines {
   position: absolute;
   inset: 0;
   background: repeating-linear-gradient(
     to bottom,
-    rgba(130, 220, 255, calc(var(--tv-crt, 0.4) * 0.04)) 0px,
-    rgba(130, 220, 255, calc(var(--tv-crt, 0.4) * 0.04)) 1px,
-    rgba(0, 0, 0, calc(var(--tv-crt, 0.4) * 0.14)) 1px,
-    rgba(0, 0, 0, calc(var(--tv-crt, 0.4) * 0.14)) 3px
+    rgba(130, 220, 255, calc(var(--tv-crt, 0.42) * 0.04)) 0px,
+    rgba(130, 220, 255, calc(var(--tv-crt, 0.42) * 0.04)) 1px,
+    rgba(0, 0, 0, calc(var(--tv-crt, 0.42) * 0.16)) 1px,
+    rgba(0, 0, 0, calc(var(--tv-crt, 0.42) * 0.16)) 3px
   );
   mix-blend-mode: overlay;
 }
@@ -118,7 +119,7 @@ const TUNER_CSS = `
   position: absolute;
   left: 0;
   bottom: 34px;
-  width: 248px;
+  width: 256px;
   padding: 10px 11px;
   border-radius: 8px;
   border: 1px solid rgba(100, 214, 255, 0.36);
@@ -194,6 +195,10 @@ const TUNER_CSS = `
   font-size: 9.5px;
   display: flex;
   justify-content: space-between;
+  gap: 6px;
+}
+[${ROOT_ATTR}] .tv-room-badge {
+  color: #9ff3ff;
 }
 `;
 
@@ -202,11 +207,13 @@ export class TetherVibeDomShell {
   private rootEl: HTMLDivElement | null = null;
   private drawerEl: HTMLDivElement | null = null;
   private pillLabelEl: HTMLSpanElement | null = null;
+  private roomBadgeEl: HTMLSpanElement | null = null;
   private presetButtons = new Map<TetherVibePresetId, HTMLButtonElement>();
   private sliderInputs = new Map<NumericSettingKey, HTMLInputElement>();
   private sliderValues = new Map<NumericSettingKey, HTMLSpanElement>();
   private drawerOpen = false;
   private visibleInPlay = false;
+  private lastRoomBadge = '';
   private unsubscribe: (() => void) | null = null;
   private readonly onKeyDownBound: (event: KeyboardEvent) => void;
 
@@ -227,6 +234,14 @@ export class TetherVibeDomShell {
     this.syncOverlay(getTetherVibeSettings());
   }
 
+  setRoomProfileLabel(label: string): void {
+    if (label === this.lastRoomBadge) return;
+    this.lastRoomBadge = label;
+    if (this.roomBadgeEl) {
+      this.roomBadgeEl.textContent = label;
+    }
+  }
+
   destroy(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
@@ -239,6 +254,7 @@ export class TetherVibeDomShell {
     this.rootEl = null;
     this.drawerEl = null;
     this.pillLabelEl = null;
+    this.roomBadgeEl = null;
     this.presetButtons.clear();
     this.sliderInputs.clear();
     this.sliderValues.clear();
@@ -324,7 +340,12 @@ export class TetherVibeDomShell {
 
     const foot = document.createElement('div');
     foot.className = 'tv-foot';
-    foot.innerHTML = '<span>[V] toggle tuner</span><span>saved locally</span>';
+    const hintSpan = document.createElement('span');
+    hintSpan.textContent = '[V] tuner';
+    const roomBadge = document.createElement('span');
+    roomBadge.className = 'tv-room-badge';
+    roomBadge.textContent = 'room: auto';
+    foot.append(hintSpan, roomBadge);
     drawer.appendChild(foot);
 
     const pill = document.createElement('button');
@@ -344,6 +365,7 @@ export class TetherVibeDomShell {
     this.rootEl = root;
     this.drawerEl = drawer;
     this.pillLabelEl = pillLabel;
+    this.roomBadgeEl = roomBadge;
 
     this.syncUi(getTetherVibeSettings());
     this.unsubscribe = subscribeTetherVibeSettings((next) => this.syncUi(next));
@@ -351,7 +373,11 @@ export class TetherVibeDomShell {
   }
 
   private ensureStyleTag(): void {
-    if (document.getElementById(STYLE_TAG_ID)) return;
+    const existing = document.getElementById(STYLE_TAG_ID);
+    if (existing) {
+      existing.textContent = TUNER_CSS;
+      return;
+    }
     const style = document.createElement('style');
     style.id = STYLE_TAG_ID;
     style.textContent = TUNER_CSS;
@@ -411,8 +437,12 @@ export class TetherVibeDomShell {
 
   private syncOverlay(settings: TetherVibeSettings): void {
     if (!this.overlayEl) return;
-    const active = this.visibleInPlay && settings.enabled && settings.crtAndVignette > 0.01;
+    const active =
+      this.visibleInPlay &&
+      settings.enabled &&
+      (settings.vignette > 0.01 || settings.crtScanlines > 0.01);
     this.overlayEl.setAttribute(OVERLAY_ATTR, active ? 'active' : 'idle');
-    this.overlayEl.style.setProperty('--tv-crt', settings.crtAndVignette.toFixed(2));
+    this.overlayEl.style.setProperty('--tv-vignette', settings.vignette.toFixed(2));
+    this.overlayEl.style.setProperty('--tv-crt', settings.crtScanlines.toFixed(2));
   }
 }

@@ -62,6 +62,7 @@ interface FluidSeedTile {
 
 interface RoomSpatialRuntime {
   roomId: string;
+  roomSnapshot: RoomSnapshot;
   originX: number;
   originY: number;
   grid: PortalTileGrid;
@@ -412,18 +413,12 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
 
   private deactivatePlayVisuals(): void {
     this.equippedRoomId = null;
-    for (const runtime of this.rooms.values()) {
-      runtime.pair.blue = null;
-      runtime.pair.orange = null;
-      runtime.beams = [];
-      runtime.playModeActive = false;
-      runtime.fluidRenderer?.setVisible(false);
-      runtime.portalRenderer?.setVisible(false);
-      runtime.playBackdropOverlay?.setVisible(false);
-      if (runtime.playBackdropOverlay) {
-        runtime.roomImage.setVisible(true);
-      }
-      runtime.portalWallGlowGraphics?.setVisible(false);
+    this.playerPortalCooldownUntil = 0;
+    this.playerWasInDynamicWater = false;
+    // Tear down active spatial runtimes on leaving Play mode so returning from the Editor
+    // always rebuilds fresh from the latest edited tiles, fluids, and objects.
+    for (const roomId of Array.from(this.rooms.keys())) {
+      this.destroyRoomRuntime(roomId);
     }
   }
 
@@ -431,7 +426,12 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
     loadedRoom: LoadedFullRoom<LoadedRoomObject, TEdgeWall>,
   ): RoomSpatialRuntime {
     const existing = this.rooms.get(loadedRoom.room.id);
-    if (existing) return existing;
+    if (existing) {
+      if (existing.roomSnapshot === loadedRoom.room && existing.roomImage === loadedRoom.image) {
+        return existing;
+      }
+      this.destroyRoomRuntime(loadedRoom.room.id);
+    }
 
     const origin = this.host.getRoomOrigin(loadedRoom.room.coordinates);
     const { grid, fluidSeeds, hasPortalWalls, hasPortalGun } = buildRoomPortalTileGrid(loadedRoom.room);
@@ -491,6 +491,7 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
 
     const runtime: RoomSpatialRuntime = {
       roomId: loadedRoom.room.id,
+      roomSnapshot: loadedRoom.room,
       originX: origin.x,
       originY: origin.y,
       grid,
