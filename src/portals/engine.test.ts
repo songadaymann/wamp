@@ -24,6 +24,8 @@ function createGrid(rows: string[], tileSize = 16): PortalTileGrid {
         return 'solid';
       case 'P':
         return 'portal_wall';
+      case 'M':
+        return 'mirror';
       case 'F':
         return 'fizzler';
       default:
@@ -171,5 +173,70 @@ describe('spatial portal engine', () => {
       updatePortalAnimations(pair, 1 / 60, [{ x: pair.blue.worldX, y: pair.blue.worldY - 12 }]);
     }
     expect(pair.blue.bloom).toBeGreaterThan(initialBloom + 0.4);
+  });
+
+  it('bounces portal shots off Mirror Walls at equal incoming/outgoing angles around corners', () => {
+    // Player stands in bottom-left, shoots up-right at 45° onto ceiling Mirror Wall,
+    // bouncing down-right over a dividing barrier onto a hidden Portal Wall on the far right!
+    const grid = createGrid([
+      '###MMMM###',
+      '#........#',
+      '#....#...#',
+      '#....#...P',
+      '#....#...P',
+      '##########',
+    ]);
+    const pair = createEmptyPortalPair();
+
+    // Shoot from (40, 56) up-right at exact 45° (dx = +1, dy = -1):
+    // Hits ceiling mirror (y = 16) at x = 40 + 40 = 80 (tx = 5, ty = 0),
+    // reflects to (dx = +1, dy = +1) heading down-right over the barrier (tx = 5, ty = 2..4),
+    // and lands on right Portal Wall (x = 9 * 16 = 144) at y = 16 + (144 - 80) = 80 -> but wait:
+    // barrier is at tx = 5, ty = 2..4 (x = 80..96, y = 32..80), so shoot from (32, 48) -> hits mirror at (64, 16),
+    // passes x = 80 at y = 32 (just above barrier? Wait: barrier starts at ty=2, y=32).
+    // Let's shoot from (28, 36) at 45° up-right -> hits mirror (y=16) at x=48,
+    // wait: instead aim shallower (dx = +3, dy = -1) from (24, 32):
+    // Hits ceiling mirror (y = 16) at x = 24 + 48 = 72 (tx = 4, ty = 0),
+    // bounces at (dx = +3, dy = +1): at x = 80..96 (barrier), y = 16 + (8..24)/3 = 18.7..24 (< 32, clears barrier!),
+    // hits right wall (x = 144) at y = 16 + 72/3 = 40? Wait: y=48..80 is Portal Wall (ty=3..4)!
+    // Shoot from (24, 48) at (dx = +2, dy = -1):
+    // Hits ceiling mirror (y = 16) at x = 24 + 64 = 88 (tx = 5, ty = 0),
+    // reflects at (dx = +2, dy = +1): at x = 96 (right edge of barrier), y = 16 + 4 = 20 (< 32, clears barrier!),
+    // hits right wall (x = 144) at y = 16 + (144 - 88)/2 = 44 (ty = 2).
+    // From (24, 56) at (dx = +1.5, dy = -1):
+    // Hits ceiling mirror (y = 16) at x = 24 + 60 = 84 (tx = 5, ty = 0),
+    // reflects at (dx = +1.5, dy = +1): clears barrier (at x=96, y=24 < 32!),
+    // hits Portal Wall (x = 144) at y = 16 + (144 - 84)/1.5 = 56 (ty = 3, right on the Portal Wall!).
+    const shot = raycastPortalShot(grid, pair, 'blue', 24, 56, 24 + 15, 56 - 10);
+    expect(shot.outcome).toBe('placed');
+    expect(shot.bounces).toBe(1);
+    expect(shot.path).toHaveLength(3);
+    expect(shot.path[1].x).toBeCloseTo(84, 1);
+    expect(shot.path[1].y).toBeCloseTo(16, 1);
+    expect(shot.hitX).toBeCloseTo(144, 1);
+    expect(shot.hitY).toBeCloseTo(56, 1);
+    expect(shot.portal).not.toBeNull();
+    expect(shot.portal!.normal).toBe('left');
+    // Verify equal incoming & outgoing angles relative to ceiling normal (0, 1):
+    const inDx = shot.path[1].x - shot.path[0].x;
+    const inDy = shot.path[1].y - shot.path[0].y;
+    const outDx = shot.path[2].x - shot.path[1].x;
+    const outDy = shot.path[2].y - shot.path[1].y;
+    expect(Math.abs(outDx / outDy)).toBeCloseTo(Math.abs(inDx / inDy), 4);
+  });
+
+  it('supports multi-bounce bank shots across multiple mirrors and caps infinite parallel mirror loops', () => {
+    // Two parallel vertical mirrors bouncing a shot back and forth must terminate cleanly at maxBounces.
+    const trapGrid = createGrid([
+      '######',
+      'M....M',
+      'M....M',
+      '######',
+    ]);
+    const pair = createEmptyPortalPair();
+    const trapped = raycastPortalShot(trapGrid, pair, 'orange', 40, 24, 80, 24, 2000, undefined, 4);
+    expect(trapped.outcome).toBe('blocked');
+    expect(trapped.bounces).toBe(4);
+    expect(trapped.path).toHaveLength(6); // origin + 4 bounces + 5th stop
   });
 });

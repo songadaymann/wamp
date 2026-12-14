@@ -382,7 +382,8 @@ export type SpecialTileKind =
   | 'portalWall'
   | 'dynamicWater'
   | 'dynamicAcid'
-  | 'dynamicLava';
+  | 'dynamicLava'
+  | 'mirrorWall';
 
 export const SPECIAL_TILE_LOCAL_INDICES = {
   breakableBrick: 0,
@@ -407,6 +408,7 @@ export const SPECIAL_TILE_LOCAL_INDICES = {
   dynamicWater: 20,
   dynamicAcid: 21,
   dynamicLava: 22,
+  mirrorWall: 23,
 } as const satisfies Record<SpecialTileKind, number>;
 
 export const SPECIAL_TILE_BREAKABLE_BRICK_LOCAL_INDEX =
@@ -440,7 +442,8 @@ const SPECIAL_TILE_NO_COLLISION_INDICES = [
     .filter(
       (index) =>
         index !== SPECIAL_TILE_LOCAL_INDICES.crumbling &&
-        index !== SPECIAL_TILE_LOCAL_INDICES.portalWall,
+        index !== SPECIAL_TILE_LOCAL_INDICES.portalWall &&
+        index !== SPECIAL_TILE_LOCAL_INDICES.mirrorWall,
     ),
 ];
 
@@ -559,6 +562,11 @@ function createSpecialTileEditorMetadata(): Partial<Record<number, EditorTileMet
   metadata[SPECIAL_TILE_LOCAL_INDICES.dynamicLava] = {
     label: 'Dynamic Lava',
     description: 'Flowing lava that pours through portals and burns players and enemies.',
+    enabled: true,
+  };
+  metadata[SPECIAL_TILE_LOCAL_INDICES.mirrorWall] = {
+    label: 'Mirror Wall',
+    description: 'Solid mirrored surface that bounces portal shots and light beams at equal angles.',
     enabled: true,
   };
 

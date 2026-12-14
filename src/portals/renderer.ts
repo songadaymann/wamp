@@ -4,15 +4,13 @@ import {
   isPortalPairLinked,
   type PortalColor,
   type PortalPairState,
+  type PortalVector2,
   type SpatialPortal,
 } from './model';
 
 export interface PortalShotBeam {
   color: PortalColor;
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
+  path: readonly PortalVector2[];
   outcome: 'placed' | 'blocked' | 'fizzled' | 'no_fit' | 'miss';
   ageSec: number;
   durationSec: number;
@@ -29,12 +27,9 @@ export interface PortalWindowRenderContext {
   drawDynamicEntities: (ctx: CanvasRenderingContext2D) => void;
   /** Active shot beams / fizzle sparks. */
   beams: readonly PortalShotBeam[];
-  /** Optional aim preview point when aiming the Portal Gun. */
+  /** Optional aim preview polyline (including any mirror bounces) when aiming the Portal Gun. */
   aimPreview?: {
-    fromX: number;
-    fromY: number;
-    hitX: number;
-    hitY: number;
+    path: readonly PortalVector2[];
     canPlace: boolean;
     color: PortalColor;
   } | null;
@@ -311,51 +306,87 @@ export class WavyPortalWindowRenderer {
   }
 
   private drawAimPreviewAndBeams(ctx: CanvasRenderingContext2D, input: PortalWindowRenderContext): void {
-    // Subtle dotted laser sightline when player holds the Portal Gun.
-    if (input.aimPreview) {
+    // Subtle dotted laser sightline when player holds the Portal Gun (bounces cleanly off Mirror Walls).
+    if (input.aimPreview && input.aimPreview.path.length >= 2) {
       const aim = input.aimPreview;
+      const pts = aim.path;
+      const last = pts[pts.length - 1];
       const palette = PORTAL_COLORS[aim.color];
       ctx.save();
-      ctx.strokeStyle = aim.canPlace ? palette.mid : 'rgba(255, 255, 255, 0.25)';
+      ctx.strokeStyle = aim.canPlace ? palette.mid : 'rgba(255, 255, 255, 0.28)';
       ctx.lineWidth = aim.canPlace ? 1.5 : 1;
       ctx.setLineDash([4, 5]);
-      ctx.globalAlpha = aim.canPlace ? 0.55 : 0.35;
+      ctx.globalAlpha = aim.canPlace ? 0.62 : 0.38;
       ctx.beginPath();
-      ctx.moveTo(aim.fromX, aim.fromY);
-      ctx.lineTo(aim.hitX, aim.hitY);
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i += 1) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Silver diamond glints at every intermediate Mirror Wall bounce vertex.
+      for (let i = 1; i < pts.length - 1; i += 1) {
+        const bp = pts[i];
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = aim.canPlace ? 0.95 : 0.72;
+        ctx.beginPath();
+        ctx.moveTo(bp.x, bp.y - 3.5);
+        ctx.lineTo(bp.x + 3.5, bp.y);
+        ctx.lineTo(bp.x, bp.y + 3.5);
+        ctx.lineTo(bp.x - 3.5, bp.y);
+        ctx.closePath();
+        ctx.fill();
+      }
 
       // Reticle dot at raycast impact point.
       ctx.fillStyle = aim.canPlace ? palette.core : '#ff6b6b';
       ctx.globalAlpha = aim.canPlace ? 0.92 : 0.65;
       ctx.beginPath();
-      ctx.arc(aim.hitX, aim.hitY, aim.canPlace ? 3.5 : 2.5, 0, Math.PI * 2);
+      ctx.arc(last.x, last.y, aim.canPlace ? 3.5 : 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Active portal shot trails + fizzle bursts.
+    // Active portal shot trails (including mirror bounce segments) + fizzle bursts.
     for (const beam of input.beams) {
+      const pts = beam.path;
+      if (pts.length < 2) continue;
+      const last = pts[pts.length - 1];
       const t = Math.min(1, beam.ageSec / beam.durationSec);
       const alpha = 1 - t;
       const palette = PORTAL_COLORS[beam.color];
 
       ctx.save();
+      ctx.lineJoin = 'round';
       ctx.strokeStyle = beam.outcome === 'placed' ? palette.mid : '#ff6b6b';
       ctx.lineWidth = (1 - t) * 4.5 + 1;
       ctx.globalAlpha = alpha * 0.85;
       ctx.beginPath();
-      ctx.moveTo(beam.fromX, beam.fromY);
-      ctx.lineTo(beam.toX, beam.toY);
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i += 1) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
       ctx.stroke();
 
-      // Impact ring / sparks.
+      // Bright specular flash rings at every Mirror Wall bounce point.
+      for (let i = 1; i < pts.length - 1; i += 1) {
+        const bp = pts[i];
+        const bounceRadius = 3 + t * 11;
+        ctx.strokeStyle = '#eef8ff';
+        ctx.lineWidth = 1.8 * alpha;
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.beginPath();
+        ctx.arc(bp.x, bp.y, bounceRadius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Final impact ring / sparks.
       const ringRadius = 4 + t * (beam.outcome === 'placed' ? 20 : 14);
       ctx.strokeStyle = beam.outcome === 'placed' ? palette.core : '#ffae66';
       ctx.lineWidth = 2 * alpha;
       ctx.beginPath();
-      ctx.arc(beam.toX, beam.toY, ringRadius, 0, Math.PI * 2);
+      ctx.arc(last.x, last.y, ringRadius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }

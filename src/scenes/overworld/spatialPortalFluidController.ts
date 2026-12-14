@@ -129,6 +129,7 @@ function roomUsesSpatialPortalsOrFluids(room: RoomSnapshot): boolean {
       if (decoded.gid <= 0) continue;
       if (
         isSpecialTileKindGid(decoded.gid, 'portalWall') ||
+        isSpecialTileKindGid(decoded.gid, 'mirrorWall') ||
         getSpecialFluidTypeForGid(decoded.gid) !== null
       ) {
         return true;
@@ -150,11 +151,13 @@ function buildRoomPortalTileGrid(
   grid: PortalTileGrid;
   fluidSeeds: FluidSeedTile[];
   hasPortalWalls: boolean;
+  hasMirrorWalls: boolean;
   hasPortalGun: boolean;
 } {
   const cells: SurfaceCellKind[] = new Array(ROOM_WIDTH * ROOM_HEIGHT).fill('empty');
   const fluidSeeds: FluidSeedTile[] = [];
   let hasPortalWalls = false;
+  let hasMirrorWalls = false;
 
   for (let ty = 0; ty < ROOM_HEIGHT; ty += 1) {
     const row = room.tileData.terrain[ty];
@@ -165,6 +168,11 @@ function buildRoomPortalTileGrid(
         if (isSpecialTileKindGid(decoded.gid, 'portalWall')) {
           cells[ty * ROOM_WIDTH + tx] = 'portal_wall';
           hasPortalWalls = true;
+          continue;
+        }
+        if (isSpecialTileKindGid(decoded.gid, 'mirrorWall')) {
+          cells[ty * ROOM_WIDTH + tx] = 'mirror';
+          hasMirrorWalls = true;
           continue;
         }
         // One-way platforms act as drainage grates (let fluids and portal shots pass cleanly).
@@ -217,7 +225,7 @@ function buildRoomPortalTileGrid(
     },
   };
 
-  return { grid, fluidSeeds, hasPortalWalls, hasPortalGun };
+  return { grid, fluidSeeds, hasPortalWalls, hasMirrorWalls, hasPortalGun };
 }
 
 /**
@@ -459,7 +467,7 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
 
     const origin = this.host.getRoomOrigin(loadedRoom.room.coordinates);
     const roomId = loadedRoom.room.id;
-    const { grid, fluidSeeds, hasPortalWalls, hasPortalGun } = buildRoomPortalTileGrid(
+    const { grid, fluidSeeds, hasPortalWalls, hasMirrorWalls, hasPortalGun } = buildRoomPortalTileGrid(
       loadedRoom.room,
       (tx, ty) => this.host.isSpecialTileHidden?.(roomId, tx, ty) ?? false,
     );
@@ -497,7 +505,7 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
         : null;
 
     let portalWallGlowGraphics: Phaser.GameObjects.Graphics | null = null;
-    if (hasPortalWalls) {
+    if (hasPortalWalls || hasMirrorWalls) {
       portalWallGlowGraphics = this.createPortalWallGlowOverlay(grid, origin.x, origin.y);
     }
 
@@ -585,7 +593,8 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
     const g = this.host.scene.add.graphics().setDepth(PORTAL_WALL_GLOW_DEPTH);
     for (let ty = 0; ty < ROOM_HEIGHT; ty += 1) {
       for (let tx = 0; tx < ROOM_WIDTH; tx += 1) {
-        if (grid.getCell(tx, ty) !== 'portal_wall') continue;
+        const cell = grid.getCell(tx, ty);
+        if (cell !== 'portal_wall' && cell !== 'mirror') continue;
         const x = originX + tx * TILE_SIZE;
         const y = originY + ty * TILE_SIZE;
         const edges: Array<[number, number, number, number, number, number]> = [
@@ -597,10 +606,17 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
         for (const [dx, dy, x1, y1, x2, y2] of edges) {
           const neighbor = grid.getCell(tx + dx, ty + dy);
           if (neighbor !== 'empty' && neighbor !== 'fizzler') continue;
-          g.lineStyle(4, 0x67d8ff, 0.36);
-          g.lineBetween(x1, y1, x2, y2);
-          g.lineStyle(1.75, 0xf2fbff, 0.95);
-          g.lineBetween(x1, y1, x2, y2);
+          if (cell === 'mirror') {
+            g.lineStyle(3, 0xc8e4ff, 0.34);
+            g.lineBetween(x1, y1, x2, y2);
+            g.lineStyle(1.5, 0xffffff, 0.96);
+            g.lineBetween(x1, y1, x2, y2);
+          } else {
+            g.lineStyle(4, 0x67d8ff, 0.36);
+            g.lineBetween(x1, y1, x2, y2);
+            g.lineStyle(1.75, 0xf2fbff, 0.95);
+            g.lineBetween(x1, y1, x2, y2);
+          }
         }
       }
     }
@@ -704,14 +720,28 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
 
     runtime.beams.push({
       color,
-      fromX: originX,
-      fromY: originY,
-      toX: shot.hitX,
-      toY: shot.hitY,
+      path: shot.path,
       outcome: shot.outcome,
       ageSec: 0,
-      durationSec: 0.22,
+      durationSec: shot.bounces > 0 ? 0.3 : 0.22,
     });
+
+    if (shot.bounces > 0) {
+      playSfx('collect-gem', {
+        volumeMultiplier: 0.55,
+        playbackRateMultiplier: Math.min(1.85, 1.3 + shot.bounces * 0.12),
+      });
+      for (let i = 1; i < shot.path.length - 1; i += 1) {
+        const bp = shot.path[i];
+        this.queueSplash(runtime, {
+          x: runtime.originX + bp.x,
+          y: runtime.originY + bp.y,
+          kind: 'portal',
+          intensity: 0.65,
+          color: 0xeaf7ff,
+        });
+      }
+    }
 
     if (shot.outcome === 'placed' && shot.portal) {
       runtime.pair[color] = shot.portal;
@@ -1112,10 +1142,7 @@ export class OverworldSpatialPortalFluidController<TEdgeWall = unknown> {
       runtime.liveObstacles,
     );
     return {
-      fromX,
-      fromY,
-      hitX: shot.hitX,
-      hitY: shot.hitY,
+      path: shot.path,
       canPlace: shot.outcome === 'placed',
       color: this.tapPortalColor,
     };

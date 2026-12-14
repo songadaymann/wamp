@@ -19,7 +19,7 @@ import type {
 import type { LoadedFullRoom } from './worldStreaming';
 
 const MIN_SPATIAL_GID = SPECIAL_TILESET_FIRST_GID + SPECIAL_TILE_LOCAL_INDICES.portalWall;
-const MAX_SPATIAL_GID = SPECIAL_TILESET_FIRST_GID + SPECIAL_TILE_LOCAL_INDICES.dynamicLava;
+const MAX_SPATIAL_GID = SPECIAL_TILESET_FIRST_GID + SPECIAL_TILE_LOCAL_INDICES.mirrorWall;
 
 function roomNeedsSpatialPortalsOrFluids(room: RoomSnapshot): boolean {
   for (let ty = 0; ty < ROOM_HEIGHT; ty += 1) {

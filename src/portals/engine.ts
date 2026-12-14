@@ -20,8 +20,10 @@ import {
   type SpatialPortal,
 } from './model';
 
-const RAY_STEP_PX = 2;
-const DEFAULT_MAX_RAY_DISTANCE_PX = 900;
+const RAY_DYNAMIC_STEP_PX = 2;
+const DEFAULT_MAX_RAY_DISTANCE_PX = 1400;
+const DEFAULT_MAX_MIRROR_BOUNCES = 8;
+const REFLECT_SURFACE_EPSILON = 1e-3;
 const DEFAULT_MIN_EXIT_SPEED = 110;
 const MAX_PORTAL_EXIT_SPEED = 760;
 
@@ -162,29 +164,6 @@ function snapPortalToSurface(
   return null;
 }
 
-function inferHitNormal(
-  prevTx: number,
-  prevTy: number,
-  hitTx: number,
-  hitTy: number,
-  dirX: number,
-  dirY: number,
-): PortalNormal {
-  const dx = prevTx - hitTx;
-  const dy = prevTy - hitTy;
-  if (Math.abs(dx) === 1 && dy === 0) {
-    return dx > 0 ? 'right' : 'left';
-  }
-  if (Math.abs(dy) === 1 && dx === 0) {
-    return dy > 0 ? 'down' : 'up';
-  }
-  // Corner hit fallback: pick the axis with stronger incoming component.
-  if (Math.abs(dirX) >= Math.abs(dirY)) {
-    return dirX > 0 ? 'left' : 'right';
-  }
-  return dirY > 0 ? 'up' : 'down';
-}
-
 function pointHitsDynamicObstacle(
   x: number,
   y: number,
@@ -209,10 +188,259 @@ function pointHitsDynamicObstacle(
   return false;
 }
 
+function findDynamicObstacleHitOnSegment(
+  startX: number,
+  startY: number,
+  dirX: number,
+  dirY: number,
+  tStart: number,
+  tEnd: number,
+  obstacles: PortalShotObstacles | undefined,
+): number | null {
+  if (!obstacles) return null;
+  if (
+    (!obstacles.solidRects || obstacles.solidRects.length === 0) &&
+    (!obstacles.triangles || obstacles.triangles.length === 0)
+  ) {
+    return null;
+  }
+  for (let t = tStart + RAY_DYNAMIC_STEP_PX; t < tEnd; t += RAY_DYNAMIC_STEP_PX) {
+    if (pointHitsDynamicObstacle(startX + dirX * t, startY + dirY * t, obstacles)) {
+      return t;
+    }
+  }
+  if (tEnd > tStart && pointHitsDynamicObstacle(startX + dirX * tEnd, startY + dirY * tEnd, obstacles)) {
+    return tEnd;
+  }
+  return null;
+}
+
+interface ReflectiveRayTraceResult {
+  hitKind: 'portal_wall' | 'solid' | 'fizzler' | 'dynamic' | 'bounds' | 'max_bounces' | 'max_distance';
+  hitX: number;
+  hitY: number;
+  hitTx: number;
+  hitTy: number;
+  normal: PortalNormal | null;
+  path: PortalVector2[];
+  bounces: number;
+}
+
 /**
- * Casts a line-of-sight portal shot from `(originX, originY)` toward `(targetX, targetY)`.
- * Opens on `portal_wall`, fizzles on `fizzler`, and is blocked by regular `solid` walls
- * or dynamic solid obstacles (closed doors, switch blocks, brick boxes, moving platforms, ramps).
+ * Exact DDA ray tracer with specular reflection (`angle_out === angle_in`) off `mirror` tiles.
+ * Shared foundation for both portal shots and future focused light-beam puzzles.
+ */
+function traceReflectiveRay(
+  grid: PortalTileGrid,
+  originX: number,
+  originY: number,
+  unitDirX: number,
+  unitDirY: number,
+  maxDistancePx: number,
+  maxBounces: number,
+  obstacles?: PortalShotObstacles,
+): ReflectiveRayTraceResult {
+  const tileSize = grid.tileSize;
+  const path: PortalVector2[] = [{ x: originX, y: originY }];
+  let curX = originX;
+  let curY = originY;
+  let dirX = unitDirX;
+  let dirY = unitDirY;
+  let remainingDist = maxDistancePx;
+  let bounces = 0;
+
+  for (let seg = 0; seg <= maxBounces; seg += 1) {
+    let tx = Math.floor(curX / tileSize);
+    let ty = Math.floor(curY / tileSize);
+
+    if (tx < 0 || ty < 0 || tx >= grid.width || ty >= grid.height) {
+      return {
+        hitKind: 'bounds',
+        hitX: curX,
+        hitY: curY,
+        hitTx: tx,
+        hitTy: ty,
+        normal: null,
+        path,
+        bounces,
+      };
+    }
+
+    const stepX = dirX > 1e-9 ? 1 : dirX < -1e-9 ? -1 : 0;
+    const stepY = dirY > 1e-9 ? 1 : dirY < -1e-9 ? -1 : 0;
+    const tDeltaX = stepX !== 0 ? tileSize / Math.abs(dirX) : Number.POSITIVE_INFINITY;
+    const tDeltaY = stepY !== 0 ? tileSize / Math.abs(dirY) : Number.POSITIVE_INFINITY;
+    const nextBoundaryX = stepX > 0 ? (tx + 1) * tileSize : tx * tileSize;
+    const nextBoundaryY = stepY > 0 ? (ty + 1) * tileSize : ty * tileSize;
+    let tMaxX = stepX !== 0 ? (nextBoundaryX - curX) / dirX : Number.POSITIVE_INFINITY;
+    let tMaxY = stepY !== 0 ? (nextBoundaryY - curY) / dirY : Number.POSITIVE_INFINITY;
+    let segT = 0;
+    let reflected = false;
+
+    while (segT < remainingDist) {
+      const nextBoundaryT = Math.min(tMaxX, tMaxY);
+      const clampedT = Math.min(nextBoundaryT, remainingDist);
+      const dynHitT = findDynamicObstacleHitOnSegment(
+        curX,
+        curY,
+        dirX,
+        dirY,
+        segT,
+        clampedT,
+        obstacles,
+      );
+      if (dynHitT !== null) {
+        const hx = curX + dirX * dynHitT;
+        const hy = curY + dirY * dynHitT;
+        path.push({ x: hx, y: hy });
+        return {
+          hitKind: 'dynamic',
+          hitX: hx,
+          hitY: hy,
+          hitTx: Math.floor(hx / tileSize),
+          hitTy: Math.floor(hy / tileSize),
+          normal: null,
+          path,
+          bounces,
+        };
+      }
+
+      if (remainingDist < nextBoundaryT) {
+        const endX = curX + dirX * remainingDist;
+        const endY = curY + dirY * remainingDist;
+        path.push({ x: endX, y: endY });
+        return {
+          hitKind: 'max_distance',
+          hitX: endX,
+          hitY: endY,
+          hitTx: Math.floor(endX / tileSize),
+          hitTy: Math.floor(endY / tileSize),
+          normal: null,
+          path,
+          bounces,
+        };
+      }
+
+      let hitT: number;
+      let hitNormal: PortalNormal;
+      if (stepX !== 0 && stepY !== 0 && Math.abs(tMaxX - tMaxY) < 1e-5) {
+        hitT = tMaxX;
+        tx += stepX;
+        ty += stepY;
+        tMaxX += tDeltaX;
+        tMaxY += tDeltaY;
+        // On an exact tile corner seam, reflect off the exposed flat face rather than a buried seam.
+        const prevXEmpty = grid.getCell(tx - stepX, ty) === 'empty';
+        const prevYEmpty = grid.getCell(tx, ty - stepY) === 'empty';
+        if (prevYEmpty && !prevXEmpty) {
+          hitNormal = stepY > 0 ? 'up' : 'down';
+        } else if (prevXEmpty && !prevYEmpty) {
+          hitNormal = stepX > 0 ? 'left' : 'right';
+        } else {
+          hitNormal = Math.abs(dirX) >= Math.abs(dirY)
+            ? (stepX > 0 ? 'left' : 'right')
+            : (stepY > 0 ? 'up' : 'down');
+        }
+      } else if (tMaxX < tMaxY) {
+        hitT = tMaxX;
+        tx += stepX;
+        tMaxX += tDeltaX;
+        hitNormal = stepX > 0 ? 'left' : 'right';
+      } else {
+        hitT = tMaxY;
+        ty += stepY;
+        tMaxY += tDeltaY;
+        hitNormal = stepY > 0 ? 'up' : 'down';
+      }
+
+      segT = hitT;
+      const hitX = curX + dirX * hitT;
+      const hitY = curY + dirY * hitT;
+
+      if (tx < 0 || ty < 0 || tx >= grid.width || ty >= grid.height) {
+        path.push({ x: hitX, y: hitY });
+        return {
+          hitKind: 'bounds',
+          hitX,
+          hitY,
+          hitTx: tx,
+          hitTy: ty,
+          normal: hitNormal,
+          path,
+          bounces,
+        };
+      }
+
+      const cell = grid.getCell(tx, ty);
+      if (cell === 'empty') {
+        continue;
+      }
+
+      path.push({ x: hitX, y: hitY });
+
+      if (cell === 'mirror') {
+        if (bounces >= maxBounces) {
+          return {
+            hitKind: 'max_bounces',
+            hitX,
+            hitY,
+            hitTx: tx,
+            hitTy: ty,
+            normal: hitNormal,
+            path,
+            bounces,
+          };
+        }
+        // Specular reflection: outgoing angle equals incoming angle across the mirror face normal.
+        if (hitNormal === 'left' || hitNormal === 'right') {
+          dirX = -dirX;
+        } else {
+          dirY = -dirY;
+        }
+        // Step slightly along the reflected ray so it stays mathematically collinear with (hitX, hitY)
+        // while cleanly exiting the mirror face into open air.
+        curX = hitX + dirX * REFLECT_SURFACE_EPSILON;
+        curY = hitY + dirY * REFLECT_SURFACE_EPSILON;
+        remainingDist -= hitT + REFLECT_SURFACE_EPSILON;
+        bounces += 1;
+        reflected = true;
+        break;
+      }
+
+      return {
+        hitKind: cell,
+        hitX,
+        hitY,
+        hitTx: tx,
+        hitTy: ty,
+        normal: hitNormal,
+        path,
+        bounces,
+      };
+    }
+
+    if (!reflected) {
+      break;
+    }
+  }
+
+  const last = path[path.length - 1];
+  return {
+    hitKind: 'max_distance',
+    hitX: last.x,
+    hitY: last.y,
+    hitTx: Math.floor(last.x / tileSize),
+    hitTy: Math.floor(last.y / tileSize),
+    normal: null,
+    path,
+    bounces,
+  };
+}
+
+/**
+ * Casts a portal shot from `(originX, originY)` toward `(targetX, targetY)`.
+ * Bounces specularly off `mirror` tiles, opens on `portal_wall`, fizzles on `fizzler`,
+ * and is blocked by regular `solid` walls or dynamic obstacles (closed doors, ramps, etc.).
  */
 export function raycastPortalShot(
   grid: PortalTileGrid,
@@ -224,77 +452,104 @@ export function raycastPortalShot(
   targetY: number,
   maxDistancePx = DEFAULT_MAX_RAY_DISTANCE_PX,
   obstacles?: PortalShotObstacles,
+  maxBounces = DEFAULT_MAX_MIRROR_BOUNCES,
 ): PortalShotResult {
   const rawDx = targetX - originX;
   const rawDy = targetY - originY;
   const len = Math.hypot(rawDx, rawDy);
   if (len < 1e-3) {
-    return { hit: false, outcome: 'miss', hitX: originX, hitY: originY, normal: null, portal: null };
+    return {
+      hit: false,
+      outcome: 'miss',
+      hitX: originX,
+      hitY: originY,
+      normal: null,
+      portal: null,
+      path: [{ x: originX, y: originY }],
+      bounces: 0,
+    };
   }
 
-  const dirX = rawDx / len;
-  const dirY = rawDy / len;
-  const tileSize = grid.tileSize;
+  const trace = traceReflectiveRay(
+    grid,
+    originX,
+    originY,
+    rawDx / len,
+    rawDy / len,
+    maxDistancePx,
+    maxBounces,
+    obstacles,
+  );
 
-  let prevX = originX;
-  let prevY = originY;
-  let prevTx = Math.floor(originX / tileSize);
-  let prevTy = Math.floor(originY / tileSize);
-
-  for (let dist = RAY_STEP_PX; dist <= maxDistancePx; dist += RAY_STEP_PX) {
-    const sampleX = originX + dirX * dist;
-    const sampleY = originY + dirY * dist;
-
-    if (pointHitsDynamicObstacle(sampleX, sampleY, obstacles)) {
-      return { hit: true, outcome: 'blocked', hitX: sampleX, hitY: sampleY, normal: null, portal: null };
-    }
-
-    const tx = Math.floor(sampleX / tileSize);
-    const ty = Math.floor(sampleY / tileSize);
-
-    if (tx < 0 || ty < 0 || tx >= grid.width || ty >= grid.height) {
-      return { hit: true, outcome: 'blocked', hitX: prevX, hitY: prevY, normal: null, portal: null };
-    }
-
-    const cell = grid.getCell(tx, ty);
-    if (cell === 'empty') {
-      prevX = sampleX;
-      prevY = sampleY;
-      prevTx = tx;
-      prevTy = ty;
-      continue;
-    }
-
-    const normal = inferHitNormal(prevTx, prevTy, tx, ty, dirX, dirY);
-    if (cell === 'fizzler') {
-      return { hit: true, outcome: 'fizzled', hitX: sampleX, hitY: sampleY, normal, portal: null };
-    }
-    if (cell === 'solid') {
-      return { hit: true, outcome: 'blocked', hitX: sampleX, hitY: sampleY, normal, portal: null };
-    }
-
-    const portal = snapPortalToSurface(grid, color, tx, ty, sampleX, sampleY, normal, pair);
-    if (!portal) {
-      return { hit: true, outcome: 'no_fit', hitX: sampleX, hitY: sampleY, normal, portal: null };
-    }
-
+  if (trace.hitKind === 'max_distance') {
+    return {
+      hit: false,
+      outcome: 'miss',
+      hitX: trace.hitX,
+      hitY: trace.hitY,
+      normal: null,
+      portal: null,
+      path: trace.path,
+      bounces: trace.bounces,
+    };
+  }
+  if (trace.hitKind === 'fizzler') {
     return {
       hit: true,
-      outcome: 'placed',
-      hitX: portal.worldX,
-      hitY: portal.worldY,
-      normal: portal.normal,
-      portal,
+      outcome: 'fizzled',
+      hitX: trace.hitX,
+      hitY: trace.hitY,
+      normal: trace.normal,
+      portal: null,
+      path: trace.path,
+      bounces: trace.bounces,
+    };
+  }
+  if (trace.hitKind !== 'portal_wall' || !trace.normal) {
+    return {
+      hit: true,
+      outcome: 'blocked',
+      hitX: trace.hitX,
+      hitY: trace.hitY,
+      normal: trace.normal,
+      portal: null,
+      path: trace.path,
+      bounces: trace.bounces,
+    };
+  }
+
+  const portal = snapPortalToSurface(
+    grid,
+    color,
+    trace.hitTx,
+    trace.hitTy,
+    trace.hitX,
+    trace.hitY,
+    trace.normal,
+    pair,
+  );
+  if (!portal) {
+    return {
+      hit: true,
+      outcome: 'no_fit',
+      hitX: trace.hitX,
+      hitY: trace.hitY,
+      normal: trace.normal,
+      portal: null,
+      path: trace.path,
+      bounces: trace.bounces,
     };
   }
 
   return {
-    hit: false,
-    outcome: 'miss',
-    hitX: originX + dirX * maxDistancePx,
-    hitY: originY + dirY * maxDistancePx,
-    normal: null,
-    portal: null,
+    hit: true,
+    outcome: 'placed',
+    hitX: trace.hitX,
+    hitY: trace.hitY,
+    normal: portal.normal,
+    portal,
+    path: trace.path,
+    bounces: trace.bounces,
   };
 }
 

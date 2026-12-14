@@ -3,7 +3,7 @@ export type PortalColor = 'blue' | 'orange';
 /** Outward unit direction pointing from a Portal Wall into open air. */
 export type PortalNormal = 'up' | 'down' | 'left' | 'right';
 
-export type SurfaceCellKind = 'empty' | 'solid' | 'portal_wall' | 'fizzler';
+export type SurfaceCellKind = 'empty' | 'solid' | 'portal_wall' | 'mirror' | 'fizzler';
 
 export interface PortalTileCoord {
   tx: number;
@@ -73,6 +73,10 @@ export interface PortalShotResult {
   hitY: number;
   normal: PortalNormal | null;
   portal: SpatialPortal | null;
+  /** Full polyline from shot origin through any mirror bounces to final impact point. */
+  path: PortalVector2[];
+  /** Number of specular reflections off Mirror Wall tiles. */
+  bounces: number;
 }
 
 export interface PortalEntityBounds {
