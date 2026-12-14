@@ -930,6 +930,7 @@ export class EditorInspectorController {
                 ? `${this.linkCopy.sourceLabel(source)} linked to the video.`
                 : `${this.linkCopy.sourceLabel(source)} is not linked yet.`);
       render(buildPressurePlateInspectorState({
+        title: this.linkCopy.optionsTitle(source),
         statusText: pressureStatusText,
         connectMode,
         targetSummary: targets.length > 0 || videoLinked ? pressureStatusText : null,

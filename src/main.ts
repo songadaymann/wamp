@@ -268,6 +268,9 @@ const containerResizeObserver = new ResizeObserver(() => {
   queueResizeGameToContainer();
 });
 containerResizeObserver.observe(gameContainer);
+document.addEventListener('fullscreenchange', () => {
+  queueResizeGameToContainer();
+});
 
 const appModeObserver = new MutationObserver(() => {
   queueResizeGameToContainer();

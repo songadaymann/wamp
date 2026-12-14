@@ -12,6 +12,7 @@ export interface InspectorWindowSource {
   policeVisible: boolean;
   containerVisible: boolean;
   pressureVisible: boolean;
+  pressureTitle?: string;
   bossVisible: boolean;
 }
 
@@ -27,7 +28,9 @@ export function inspectorWindowLabel(
   if (state.swordsmanVisible) return { kind: 'swordsman', title: 'Sword Hunter options' };
   if (state.policeVisible) return { kind: 'police', title: 'Police options' };
   if (state.containerVisible) return { kind: 'container', title: 'Container options' };
-  if (state.pressureVisible) return { kind: 'pressure', title: 'Plate options' };
+  if (state.pressureVisible) {
+    return { kind: 'pressure', title: state.pressureTitle || 'Plate options' };
+  }
   if (state.bossVisible) return { kind: 'boss', title: 'Boss options' };
   return { kind: 'object', title: 'Object options' };
 }

@@ -184,6 +184,7 @@ export function initializeDeviceLayout(): DeviceLayoutState {
     document.addEventListener('focusout', () => queueMicrotask(refreshState));
     window.addEventListener('resize', refreshState);
     window.addEventListener('orientationchange', refreshState);
+    document.addEventListener('fullscreenchange', refreshState);
     window.visualViewport?.addEventListener('resize', refreshState);
     window.visualViewport?.addEventListener('scroll', refreshState);
   } else {

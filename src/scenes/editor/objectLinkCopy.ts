@@ -1,4 +1,4 @@
-import { canPlacedObjectTriggerOtherObjects, getObjectById, isMovingPlatformEndpointObjectId,
+import { canPlacedObjectTriggerOtherObjects, FLUID_SENSOR_OBJECT_ID, getObjectById, isMovingPlatformEndpointObjectId,
   isMovingPlatformObjectId, isPortalObjectId, type PlacedObject } from '../../config';
 import { canPlacedObjectUseObjectPath } from '../../placedObjects/objectPaths';
 import { isRoomVideoLinkTarget } from '../../roomVideo/link';
@@ -12,7 +12,15 @@ export class EditorObjectLinkCopy {
   sourceLabel(source: PlacedObject | null): string {
     if (source && isMovingPlatformObjectId(source.id)) return 'Moving platform';
     if (source && isPortalObjectId(source.id)) return getObjectById(source.id)?.name ?? 'Portal';
+    if (source && source.id === FLUID_SENSOR_OBJECT_ID) return 'Fluid sensor';
     return 'Pressure plate';
+  }
+
+  optionsTitle(source: PlacedObject | null): string {
+    if (source && isMovingPlatformObjectId(source.id)) return 'Platform options';
+    if (source && isPortalObjectId(source.id)) return 'Portal options';
+    if (source && source.id === FLUID_SENSOR_OBJECT_ID) return 'Sensor options';
+    return 'Plate options';
   }
 
   targetLabel(objectId: string): string {
@@ -49,8 +57,9 @@ export class EditorObjectLinkCopy {
       ? `${this.sourceLabel(source)} placed. Click the opposite portal to connect it.`
       : `Click the opposite portal to connect this ${this.sourceLabel(source)}.`;
     const targets = this.targetList(source);
-    return autoPlaced ? `Pressure plate placed. Click ${targets} to link it.`
-      : `Click ${targets} to link this pressure plate.`;
+    const label = this.sourceLabel(source);
+    return autoPlaced ? `${label} placed. Click ${targets} to link it.`
+      : `Click ${targets} to link this ${label.toLowerCase()}.`;
   }
 
   pickTargetStatus(source: PlacedObject): string {
@@ -64,10 +73,11 @@ export class EditorObjectLinkCopy {
     const scope = this.context(source).scope;
     if (isMovingPlatformObjectId(source.id)) return `No Moving Platform Anchor is in this ${scope} yet. You can link this moving platform later.`;
     if (isPortalObjectId(source.id)) return `No opposite portal is in this ${scope} yet. You can link this portal later.`;
+    const lowerLabel = this.sourceLabel(source).toLowerCase();
     if (this.hasVideo(source)) return scope === 'expanded room'
-      ? "Click this cell's video anchor to link this pressure plate."
-      : 'Click the anchor on the video to link this pressure plate.';
-    return `No door, barricade, cage, or chest is in this ${scope} yet. You can link this pressure plate later.`;
+      ? `Click this cell's video anchor to link this ${lowerLabel}.`
+      : `Click the anchor on the video to link this ${lowerLabel}.`;
+    return `No door, barricade, cage, or chest is in this ${scope} yet. You can link this ${lowerLabel} later.`;
   }
 
   noTargetsTitle(source: PlacedObject): string {

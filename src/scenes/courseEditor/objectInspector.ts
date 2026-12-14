@@ -1129,6 +1129,7 @@ export class CourseEditorObjectInspectorController {
         ?? (videoLinked ? `${this.linkCopy.sourceLabel(source.placed)} linked to the video.` : null);
       render(
         buildPressurePlateInspectorState({
+          title: this.linkCopy.optionsTitle(source.placed),
           statusText:
             this.pressurePlateStatusText ??
             (connectMode

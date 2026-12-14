@@ -36,5 +36,15 @@ describe('inspector option windows', () => {
       npcVisible: true,
       bossVisible: true,
     })).toEqual({ kind: 'npc', title: 'NPC options' });
+    expect(inspectorWindowLabel({ ...closed, visible: true, pressureVisible: true })).toEqual({
+      kind: 'pressure',
+      title: 'Plate options',
+    });
+    expect(inspectorWindowLabel({
+      ...closed,
+      visible: true,
+      pressureVisible: true,
+      pressureTitle: 'Portal options',
+    })).toEqual({ kind: 'pressure', title: 'Portal options' });
   });
 });

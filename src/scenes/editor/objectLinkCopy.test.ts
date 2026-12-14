@@ -43,4 +43,14 @@ describe('shared object-link guidance', () => {
     expect(copy.connectStatus(source, 0)).not.toContain('video');
     expect(copy.beginStatus(source, true)).not.toContain('video');
   });
+
+  it('uses object-specific titles and labels for portals, platforms, fluid sensors, and plates', () => {
+    const copy = new EditorObjectLinkCopy(() => ({ scope: 'room', videoAnchor: false }));
+    expect(copy.optionsTitle(plate)).toBe('Plate options');
+    expect(copy.optionsTitle({ ...plate, id: 'portal_a' })).toBe('Portal options');
+    expect(copy.optionsTitle({ ...plate, id: 'moving_platform' })).toBe('Platform options');
+    expect(copy.optionsTitle({ ...plate, id: 'fluid_sensor' })).toBe('Sensor options');
+    expect(copy.sourceLabel({ ...plate, id: 'fluid_sensor' })).toBe('Fluid sensor');
+    expect(copy.beginStatus({ ...plate, id: 'fluid_sensor' }, true)).toContain('Fluid sensor placed.');
+  });
 });

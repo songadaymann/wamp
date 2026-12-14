@@ -93,6 +93,7 @@ export interface EditorInspectorState {
   connecting: boolean;
   selectionId: string | null;
   pressureVisible: boolean;
+  pressureTitle: string;
   pressureStatusText: string;
   pressureCoopVisible: boolean;
   pressureCoopChecked: boolean;

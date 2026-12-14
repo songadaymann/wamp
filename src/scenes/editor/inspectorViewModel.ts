@@ -22,6 +22,7 @@ import { countOccupiedSelectionTiles } from './selectionPattern';
 import type { EditorInspectorState } from './uiBridge';
 
 export interface PressurePlateInspectorOptions {
+  title?: string;
   statusText: string;
   connectMode: boolean;
   targetSummary: string | null;
@@ -49,6 +50,7 @@ export function createEmptyEditorInspectorState(): EditorInspectorState {
     connecting: false,
     selectionId: null,
     pressureVisible: false,
+    pressureTitle: '',
     pressureStatusText: '',
     pressureCoopVisible: false,
     pressureCoopChecked: false,
@@ -246,6 +248,7 @@ export function buildPressurePlateInspectorState(
     ...createEmptyEditorInspectorState(),
     visible: true,
     pressureVisible: true,
+    pressureTitle: options.title ?? 'Plate options',
     pressureCoopVisible: options.coopAvailable === true,
     pressureCoopChecked: options.coopPlate === true,
     pressureStatusText: options.statusText,
