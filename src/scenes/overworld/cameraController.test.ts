@@ -27,9 +27,12 @@ function harness() {
     setZoom(value: number) { this.zoom = value; },
     setScroll(x: number, y: number) { this.scrollX = x; this.scrollY = y; },
   };
+  const onZoomChanged = vi.fn();
   const remove = vi.fn();
-  const add = vi.fn((target: { scrollX: number; scrollY: number; zoom: number }) => {
+  const add = vi.fn((target: { scrollX: number; scrollY: number; zoom: number; onUpdate?: () => void; onComplete?: () => void }) => {
     camera.scrollX = target.scrollX; camera.scrollY = target.scrollY; camera.zoom = target.zoom;
+    target.onUpdate?.();
+    target.onComplete?.();
     return { remove };
   });
   const controller = new OverworldCameraController({
@@ -41,9 +44,10 @@ function harness() {
     getPlayerBody: () => body as never, isPlayerGrounded: () => grounded,
     getRoomOrigin: (coordinates) => ({ x: coordinates.x * ROOM_PX_WIDTH, y: coordinates.y * ROOM_PX_HEIGHT }),
     renderHud: vi.fn(),
+    onZoomChanged,
   }, { minZoom: 0.5, maxZoom: 4, playRoomFitPadding: 40, followCameraLerp: 0.1,
     mobilePlayCameraTargetY: 0.5, getMobilePortraitPlayCameraTargetY: () => 0.34 });
-  return { controller, camera, player, body, add, remove,
+  return { controller, camera, player, body, add, remove, onZoomChanged,
     setPlayer: (value: typeof player | null) => { currentPlayer = value; },
     setGrounded: (value: boolean) => { grounded = value; },
     setRoom: (value: RoomSnapshot | null) => { room = value; },
@@ -109,6 +113,7 @@ describe('room-centered play camera', () => {
     const h = harness();
     h.setRoom(fixedRoom());
     expect(h.controller.syncRoomCamera()).toBe(true);
+    expect(h.onZoomChanged).toHaveBeenCalled();
     expectCentered(h.camera, fixedRoom());
     expect(h.camera.useBounds).toBe(false);
     h.player.x += 200;

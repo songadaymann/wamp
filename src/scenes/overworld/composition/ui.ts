@@ -102,6 +102,7 @@ export function createCameraController(
     | 'inspectZoom' | 'player' | 'playerBody'
     | 'physicsCadence' | 'specialTilesController' | 'getRoomOrigin'
     | 'renderHud' | 'mobilePortraitCameraTargetY'
+    | 'roomCellController' | 'gridOverlayController'
   >,
 ): OverworldCameraController {
   return new OverworldCameraController({
@@ -120,6 +121,10 @@ export function createCameraController(
       && getBodyVelocityAlongVector(host.playerBody, getGravityVector(host.specialTilesController.getPlayerEnvironment().gravityDirection)) >= 0),
     getRoomOrigin: (coordinates) => host.getRoomOrigin(coordinates),
     renderHud: () => host.renderHud(),
+    onZoomChanged: () => {
+      host.roomCellController.redrawForZoom();
+      host.gridOverlayController.redraw();
+    },
   }, {
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,

@@ -30,6 +30,7 @@ interface OverworldCameraControllerHost {
   isPlayerGrounded(): boolean;
   getRoomOrigin(coordinates: RoomCoordinates): { x: number; y: number };
   renderHud(): void;
+  onZoomChanged?(): void;
 }
 
 interface OverworldCameraControllerOptions {
@@ -101,10 +102,13 @@ export class OverworldCameraController {
         zoom,
         duration: 250,
         ease: 'Sine.easeInOut',
+        onUpdate: () => this.host.onZoomChanged?.(),
+        onComplete: () => this.host.onZoomChanged?.(),
       });
     } else {
       camera.setZoom(zoom);
       camera.setScroll(scrollX, scrollY);
+      this.host.onZoomChanged?.();
     }
     return true;
   }
@@ -160,12 +164,14 @@ export class OverworldCameraController {
       camera.stopFollow();
       this.clearFollowMotion();
       camera.setZoom(this.host.getInspectZoom());
+      this.host.onZoomChanged?.();
       return;
     }
 
     if (this.host.getCameraMode() === 'follow') {
       this.syncBoundsUsage();
       camera.setZoom(this.host.getInspectZoom());
+      this.host.onZoomChanged?.();
       this.startFollowCamera(camera, forceCenter);
       return;
     }
@@ -174,6 +180,7 @@ export class OverworldCameraController {
     camera.stopFollow();
     this.clearFollowMotion();
     camera.setZoom(this.host.getInspectZoom());
+    this.host.onZoomChanged?.();
     if (forceCenter) {
       camera.centerOn(player.x, player.y);
     }
@@ -186,6 +193,7 @@ export class OverworldCameraController {
     const origin = this.host.getRoomOrigin(coordinates);
     this.syncBoundsUsage();
     camera.setZoom(this.host.getInspectZoom());
+    this.host.onZoomChanged?.();
     camera.stopFollow();
     this.clearFollowMotion();
     camera.centerOn(origin.x + ROOM_PX_WIDTH / 2, origin.y + ROOM_PX_HEIGHT / 2);
