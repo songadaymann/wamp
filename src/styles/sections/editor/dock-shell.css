@@ -97,7 +97,8 @@
     align-items: center;
     gap: 9px;
     min-width: 0;
-    padding: 10px calc(16px + var(--safe-right, 0px)) 10px 16px;
+    /* Reserve right gutter for fixed #auth-panel (bell 44px + 8px gap + menu 36px + 16px right inset = 104px). */
+    padding: 10px calc(116px + var(--safe-right, 0px)) 10px 16px;
     border-bottom: 2px solid var(--editor-retro-cream);
     background: #0b0b0b;
     color: var(--editor-retro-cream);
@@ -1486,6 +1487,10 @@
     body[data-editor-dock-shell='true'] .editor-shell-top {
       padding-right: calc(16px + var(--safe-right, 0px));
       padding-left: 10px;
+    }
+
+    body[data-editor-dock-shell='true']:not([data-device-class='phone']) .editor-shell-title-slot {
+      padding-inline: calc(104px + var(--safe-right, 0px));
     }
 
     body[data-editor-dock-shell='true'] .editor-shell-chunky-button,
