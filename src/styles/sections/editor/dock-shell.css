@@ -104,11 +104,16 @@
     align-items: center;
     gap: 9px;
     min-width: 0;
-    padding: 10px calc(16px + var(--safe-right, 0px) + var(--editor-shell-auth-clearance)) 10px 16px;
+    /* 116px = 16px inset + auth controls (--editor-shell-auth-clearance default 96px). */
+    padding: 10px calc(116px + var(--safe-right, 0px)) 10px 16px;
     border-bottom: 2px solid var(--editor-retro-cream);
     background: #0b0b0b;
     color: var(--editor-retro-cream);
     font-family: var(--editor-ui-font);
+  }
+
+  body[data-editor-dock-shell='true']:not(:has(#btn-activity-open:not(.hidden))) .editor-shell-top {
+    padding-right: calc(68px + var(--safe-right, 0px));
   }
 
   body[data-editor-dock-shell='true'] .editor-shell-tools {
