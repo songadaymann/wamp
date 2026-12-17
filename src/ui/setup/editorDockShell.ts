@@ -682,8 +682,13 @@ export class EditorDockShellController {
     }
     if (this.state.triangleSidebar || trianglePinned) this.doc.body.dataset.editorTriangleOptions = 'true';
     else {
-      delete this.doc.body.dataset.editorTriangleOptions;
-      delete this.doc.body.dataset.editorTriangleTileFill;
+      // Inspector may keep triangle options open after an object-mode ramp pick.
+      const trianglePanel = this.doc.getElementById('triangle-panel');
+      const triangleOpen = Boolean(trianglePanel && !trianglePanel.classList.contains('hidden'));
+      if (!triangleOpen) {
+        delete this.doc.body.dataset.editorTriangleOptions;
+        delete this.doc.body.dataset.editorTriangleTileFill;
+      }
     }
     const back = this.doc.querySelector<HTMLButtonElement>('[data-editor-shell-action="back"]');
     const backLabel = back?.querySelector('span:last-child');

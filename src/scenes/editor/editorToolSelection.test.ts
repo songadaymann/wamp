@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { editorState, updateEditorState } from '../../config';
 import { registerCustomSprite } from '../../customSprites/registry';
 import {
   applyEditorToolSelection,
+  chooseEditorTool,
   isEditorLineCurve,
   resolveEditorLineEnd,
   getEditorToolUnavailableTitle,
@@ -19,6 +20,7 @@ import {
   isShapeFillModeAvailable,
   ensureEditorToolAvailable,
 } from './editorToolSelection';
+import { EDITOR_TOOL_CHOSEN_EVENT } from './uiEvents';
 
 const originalMode = editorState.paletteMode;
 const originalObjectId = editorState.selectedObjectId;
@@ -280,6 +282,28 @@ describe('multi-state tool pips', () => {
   });
 });
 
+
+describe('chooseEditorTool dock handoff', () => {
+  it('dispatches editor-tool-chosen so the Triangle sidebar can open', () => {
+    const originalTool = editorState.activeTool;
+    const seen: string[] = [];
+    vi.stubGlobal('dispatchEvent', (event: Event) => {
+      if (event.type === EDITOR_TOOL_CHOSEN_EVENT && event instanceof CustomEvent) {
+        const detail = event.detail as { tool?: string };
+        if (detail.tool) seen.push(detail.tool);
+      }
+      return true;
+    });
+    try {
+      chooseEditorTool('triangle');
+      expect(editorState.activeTool).toBe('triangle');
+      expect(seen).toEqual(['triangle']);
+    } finally {
+      vi.unstubAllGlobals();
+      updateEditorState({ activeTool: originalTool });
+    }
+  });
+});
 
 describe('Smart straight Line constraints', () => {
   const original = { paletteMode: editorState.paletteMode, smartMaterial: editorState.smartMaterial, activeTool: editorState.activeTool, lineCurve: editorState.lineCurve };

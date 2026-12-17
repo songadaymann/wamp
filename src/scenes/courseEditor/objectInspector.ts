@@ -135,6 +135,7 @@ export class CourseEditorObjectInspectorController {
   } | null = null;
   /** Survives paint-mode pin clears so tile-fill edits still land on the last ramp. */
   private lastTriangleInstanceId: string | null = null;
+  private triangleStatusText: string | null = null;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -242,6 +243,7 @@ export class CourseEditorObjectInspectorController {
     this.focusedContainerInstanceId = null;
     this.containerStatusText = null;
     this.lastTriangleInstanceId = null;
+    this.triangleStatusText = null;
     this.pinnedInspector = null;
   }
 
@@ -519,6 +521,7 @@ export class CourseEditorObjectInspectorController {
         this.rememberTriangleInstance(triangle.instanceId);
         slice.runtime.utilityEdits.applyTriangleStamp(triangle.instanceId);
       }
+      this.triangleStatusText = triangleStampStatus();
       this.renderInspectorUi();
       return true;
     }
@@ -528,6 +531,7 @@ export class CourseEditorObjectInspectorController {
       this.pinInspector('triangle', triangle.instanceId);
       captureTriangleStamp(triangle);
       noteTriangleSelection(triangle);
+      this.triangleStatusText = null;
       this.renderInspectorUi();
       return true;
     }
@@ -546,6 +550,7 @@ export class CourseEditorObjectInspectorController {
       this.pinInspector('triangle', triangle.instanceId);
       captureTriangleStamp(triangle);
       noteTriangleSelection(triangle);
+      this.triangleStatusText = null;
       this.renderInspectorUi();
       return true;
     }
@@ -589,6 +594,7 @@ export class CourseEditorObjectInspectorController {
         captureTriangleStamp(placed);
         noteTriangleSelection(placed);
         this.rememberTriangleInstance(placed.instanceId);
+        this.triangleStatusText = 'Triangle ramp placed. Drag a square handle to reshape it.';
       }
       this.pinInspector(isTrianglePieceObjectId(placed.id) ? 'triangle' : 'ball', placed.instanceId);
       this.renderInspectorUi();
@@ -1079,18 +1085,24 @@ export class CourseEditorObjectInspectorController {
       if (editorState.trianglePaintMode && this.pinnedInspector?.kind === 'triangle') this.pinnedInspector = null;
       if (this.pinnedInspector?.kind === 'triangle' && !editorState.trianglePaintMode) {
         const ref = this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId);
-        const state = ref ? buildTriangleInspectorState(ref.placed) : null;
+        const state = ref ? buildTriangleInspectorState(ref.placed, this.triangleStatusText) : null;
         if (state) { render(state); return; }
       }
-      render(buildTriangleStampInspectorState(triangleStampStatus()));
+      render(buildTriangleStampInspectorState(this.triangleStatusText ?? triangleStampStatus()));
       return;
+    }
+
+    if (this.pinnedInspector?.kind === 'triangle') {
+      const ref = this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId);
+      const state = ref ? buildTriangleInspectorState(ref.placed, this.triangleStatusText) : null;
+      if (state && editorState.paletteMode === 'objects') { render(state); return; }
+      this.pinnedInspector = null;
     }
 
     if (
       this.pinnedInspector?.kind === 'ball'
       || this.pinnedInspector?.kind === 'rhythm'
       || this.pinnedInspector?.kind === 'note'
-      || this.pinnedInspector?.kind === 'triangle'
     ) {
       const ref = this.getPlacedObjectRefByInstanceId(this.pinnedInspector.instanceId);
       const state = !ref
@@ -1099,9 +1111,7 @@ export class CourseEditorObjectInspectorController {
           ? buildBallInspectorState(ref.placed)
           : this.pinnedInspector.kind === 'rhythm'
             ? buildRhythmBlockInspectorState(ref.placed)
-            : this.pinnedInspector.kind === 'note'
-              ? buildNoteBlockInspectorState(ref.placed)
-              : buildTriangleInspectorState(ref.placed);
+            : buildNoteBlockInspectorState(ref.placed);
       if (state && editorState.paletteMode === 'objects') { render(state); return; }
       this.pinnedInspector = null;
     }
